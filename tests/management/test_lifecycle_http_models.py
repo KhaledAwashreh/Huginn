@@ -13,17 +13,16 @@ def test_public_signup_uses_strict_identity_fields_and_rejects_privileged_overri
         "huginn.management.presentation.api.requests.signup"
     ).SignupRequest
     values = {
-        "username": " Ada ",
         "password": "SignUp!12345",
-        "first_name": "Ada",
+        "first_name": " Ada ",
         "last_name": "Lovelace",
         "email": "ada@example.test",
         "phone_number": "+12025550123",
         "country_of_residence": "US",
     }
-    assert SignupRequest(**values).username == "Ada"
+    assert SignupRequest(**values).first_name == "Ada"
     assert "SignUp!12345" not in repr(SignupRequest(**values))
-    for key in ("role", "status", "account_id", "user_id", "extra"):
+    for key in ("username", "role", "status", "account_id", "user_id", "extra"):
         with pytest.raises(ValidationError):
             SignupRequest(**values, **{key: "admin"})
     for fields in (
@@ -31,7 +30,6 @@ def test_public_signup_uses_strict_identity_fields_and_rejects_privileged_overri
         {"phone_number": "123"},
         {"timezone": "Mars/Olympus"},
         {"password": "short"},
-        {"username": 123},
         {"country_of_residence": "ZZ"},
         {"country_of_residence": "GB"},
         {"phone_number": "+120"},
