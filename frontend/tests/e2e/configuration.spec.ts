@@ -78,3 +78,38 @@ test('Security settings retain keyboard access and narrow layout', async ({ page
   await expect(page.getByRole('button', { name: 'Close settings' })).toBeVisible();
   await page.screenshot({ path: 'test-results/settings-security-narrow.png', fullPage: true });
 });
+
+test('Security connects Google only after an explicit action', async ({ page }) => {
+  let linked = false;
+  let linkRequests = 0;
+  await page.route('**/api/v1/auth/google', (route) =>
+    route.fulfill({ json: { enabled: true, linked } }),
+  );
+  await page.goto('/login');
+  const googleSignIn = page.getByRole('link', { name: 'Sign in with Google', exact: true });
+  await expect(googleSignIn).toHaveAttribute('href', '/api/v1/auth/google/start');
+  await expect(googleSignIn.getByRole('img')).toHaveJSProperty('naturalWidth', 360);
+  await googleSignIn.focus();
+  await expect(googleSignIn).toBeFocused();
+  await login(page, 'browser-visual@example.test');
+  const session = await (await page.request.get('/api/v1/sessions/current')).json();
+  await page.route('**/api/v1/auth/google/link', async (route) => {
+    linkRequests++;
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-csrf-token']).toBe(session.csrf_token);
+    linked = true;
+    await route.fulfill({
+      json: { authorization_url: new URL('/profile?google=linked', page.url()).href },
+    });
+  });
+  await openSecurity(page);
+  const connect = page.getByRole('button', { name: 'Connect Google', exact: true });
+  await expect(connect).toBeVisible();
+  expect(linkRequests).toBe(0);
+  await connect.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Google connected.' })).toBeVisible();
+  expect(linkRequests).toBe(1);
+  await openSecurity(page);
+  await expect(page.getByText('Google is connected to your account.')).toBeVisible();
+  await expect(connect).toHaveCount(0);
+});

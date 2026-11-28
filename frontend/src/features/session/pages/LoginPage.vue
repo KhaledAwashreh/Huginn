@@ -7,14 +7,29 @@ import Password from 'primevue/password';
 import { ApiError } from '../../../api/apiError';
 import FieldFeedback from '../../../shared/ui/FieldFeedback.vue';
 import { validateReturnPath } from '../../../shared/navigation/validateReturnPath';
+import { googleSignInStartPath } from '../api/googleSignIn';
+// Official asset from https://developers.google.com/identity/branding-guidelines.
+import googleSignInImage from '../assets/google-sign-in.png';
+import { useGoogleSignIn } from '../composables/useGoogleSignIn';
 import { useSession } from '../composables/useSession';
 
 const router = useRouter();
 const route = useRoute();
 const session = useSession();
+const google = useGoogleSignIn();
+function googleStartUrl(): string {
+  const returnPath = validateReturnPath(route.query.return);
+  return returnPath === '/'
+    ? googleSignInStartPath
+    : `${googleSignInStartPath}?${new URLSearchParams({ return: returnPath })}`;
+}
 const draft = reactive({ email: '', password: '' });
 const pending = ref(false);
-const message = ref('');
+const message = ref(
+  route.query.google === 'failed'
+    ? 'Google sign-in could not be completed. Sign in with your email and password.'
+    : '',
+);
 async function submit(): Promise<void> {
   if (pending.value) return;
   pending.value = true;
@@ -73,6 +88,9 @@ async function submit(): Promise<void> {
         <FieldFeedback id="login-error" :message="message" />
         <Button type="submit" label="Sign in" :loading="pending" :disabled="pending" />
       </form>
+      <a v-if="google.data.value?.enabled" :href="googleStartUrl()" class="google-sign-in">
+        <img :src="googleSignInImage" alt="Sign in with Google" width="180" height="40" />
+      </a>
       <p><RouterLink to="/create-account">Create account</RouterLink></p>
       <p><RouterLink to="/forgot-password">Forgot password</RouterLink></p>
     </section>
@@ -118,6 +136,16 @@ h1 {
 }
 .field-group label {
   font-weight: 600;
+}
+.google-sign-in {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: var(--space-3);
+}
+.google-sign-in img {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 :deep(.p-password),
 :deep(.p-password-input) {

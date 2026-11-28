@@ -84,6 +84,8 @@ services:
     <<: *app
     environment:
       <<: *app-environment
+      HUGINN_GOOGLE_CLIENT_ID: ${HUGINN_GOOGLE_CLIENT_ID:-}
+      HUGINN_GOOGLE_CLIENT_SECRET: ${HUGINN_GOOGLE_CLIENT_SECRET:-}
       FORWARDED_ALLOW_IPS: ${HUGINN_PROXY_IP:-172.30.255.2}
     networks:
       default:

@@ -71,6 +71,21 @@ passwords remain usable for login.
    never applies DDL. See [management foundation](management-foundation.md)
    for API startup and session configuration.
 
+## Google sign-in
+
+Create a Web application OAuth client in Google Cloud. Register the exact
+callback URL, for example `https://huginn.live/api/v1/auth/google/callback`.
+Apply `db/schema/operational-google-sign-in.sql` to existing databases, then
+set `HUGINN_GOOGLE_CLIENT_ID`, `HUGINN_GOOGLE_CLIENT_SECRET`, and the existing
+`HUGINN_WEB_ORIGIN` on the API service. With both Google values unset, password
+sign-in works as usual and Google sign-in is hidden.
+
+Users sign in with their Huginn password first and connect Google from Security.
+Google must report a verified address that matches the Huginn account email.
+Once connected, Google sign-in identifies the account by its Google subject and
+issues a normal Huginn session. The Google callback can neither create a Huginn
+account nor change its email. Huginn stores the subject and discards provider tokens.
+
 ## Delivery and recovery
 
 Signup commits Account, User, empty Profile, verification state, proof

@@ -38,6 +38,9 @@ def customize_openapi(app: FastAPI) -> None:
             for method, operation in operations.items():
                 if path.startswith("/api/") and path not in {
                     "/api/v1/sessions",
+                    "/api/v1/auth/google",
+                    "/api/v1/auth/google/start",
+                    "/api/v1/auth/google/callback",
                     "/api/v1/accounts",
                     "/api/v1/email-verifications",
                     "/api/v1/email-verifications/resend",

@@ -42,6 +42,37 @@ class PostgresAccountRepository(PostgresIdentityRepository, AccountRepository):
         )
         return self._map(row) if row else None
 
+    def get_by_google_subject(self, subject: str) -> Account | None:
+        row = self._one(
+            f"SELECT {self._columns} FROM operational.accounts WHERE google_subject = %s",
+            (subject,),
+        )
+        return self._map(row) if row else None
+
+    def has_google_subject(self, account_id: UUID) -> bool:
+        return (
+            self._one(
+                "SELECT id FROM operational.accounts WHERE id = %s AND google_subject IS NOT NULL",
+                (account_id,),
+            )
+            is not None
+        )
+
+    def link_google_subject(self, account_id: UUID, subject: str) -> bool:
+        try:
+            return (
+                self._one(
+                    "UPDATE operational.accounts SET google_subject = %s, updated_at = clock_timestamp() "
+                    "WHERE id = %s AND google_subject IS NULL RETURNING id",
+                    (subject, account_id),
+                )
+                is not None
+            )
+        except IntegrityError as exc:
+            if exc.constraint_name != "accounts_google_subject_key":
+                raise
+            return False
+
     def get_by_email(self, email: str) -> Account | None:
         row = self._one(
             f"SELECT {self._columns} FROM operational.accounts WHERE id = ("
