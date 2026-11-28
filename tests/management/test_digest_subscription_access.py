@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
 
 import psycopg
 import pytest
@@ -25,12 +24,14 @@ def _eligible_owner(conn, tag):
         "INSERT INTO operational.businesses(owner_user_id) VALUES (%s) RETURNING id",
         (user_id,),
     ).fetchone()[0]
-    email = f"{uuid4()}@example.test"
+    email = conn.execute(
+        "SELECT email FROM operational.users WHERE id=%s", (user_id,)
+    ).fetchone()[0]
     conn.execute(
         "INSERT INTO operational.account_recovery_identity "
-        "(account_id,verification_required,verified_email,verified_at) "
-        "VALUES (%s,true,%s,now())",
-        (account_id, email),
+        "(account_id,verification_required,verified_at) "
+        "VALUES (%s,true,now())",
+        (account_id,),
     )
     offering_id = conn.execute(
         "INSERT INTO operational.service_offerings "
@@ -75,7 +76,7 @@ def test_subscription_projection_and_authorization_use_business_owned_verified_s
         assert repository.get_for_business(business_id) == subscription
         assert repository.get_for_authorization(business_id) == subscription
         assert conn.execute(
-            "SELECT d.business_id,b.owner_user_id,d.enabled,r.verified_email,d.updated_at "
+            "SELECT d.business_id,b.owner_user_id,d.enabled,u.email,d.updated_at "
             "FROM operational.weekly_digest_subscriptions d "
             "JOIN operational.businesses b ON b.id=d.business_id "
             "JOIN operational.users u ON u.id=b.owner_user_id "
@@ -137,18 +138,18 @@ def test_subscribe_requires_verified_active_account_and_active_owned_strategy(
         now = datetime(2047, 7, 9, 10, tzinfo=UTC)
         conn.execute(
             "UPDATE operational.account_recovery_identity "
-            "SET pending_email=%s,verified_email=NULL,verified_at=NULL "
+            "SET verified_at=NULL "
             "WHERE account_id=%s",
-            (f"pending-{uuid4()}@example.test", account_id),
+            (account_id,),
         )
         with pytest.raises(ValidationDomainError):
             repository.subscribe(user_id, business_id, now)
         assert repository.list_eligible(100) == ()
         conn.execute(
             "UPDATE operational.account_recovery_identity "
-            "SET pending_email=NULL,verified_email=%s,verified_at=now() "
+            "SET verified_at=now() "
             "WHERE account_id=%s",
-            (f"{uuid4()}@example.test", account_id),
+            (account_id,),
         )
         conn.execute(
             "UPDATE operational.client_discovery_strategies SET is_active=false "

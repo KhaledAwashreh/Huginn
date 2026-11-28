@@ -50,7 +50,7 @@ def test_seed_creates_complete_loginable_admin_and_preserves_later_changes(
         assert verify_password(Password("SeedAdmin!123"), account[1])
         assert (
             conn.execute(
-                "SELECT count(*) FROM operational.users u JOIN operational.professional_profiles p ON p.user_id=u.id JOIN operational.account_recovery_identity r ON r.account_id=u.account_id WHERE u.account_id=%s AND NOT r.verification_required AND r.verified_email IS NULL",
+                "SELECT count(*) FROM operational.users u JOIN operational.professional_profiles p ON p.user_id=u.id JOIN operational.account_recovery_identity r ON r.account_id=u.account_id WHERE u.account_id=%s AND NOT r.verification_required AND r.verified_at IS NULL",
                 (account[0],),
             ).fetchone()[0]
             == 1
@@ -190,7 +190,7 @@ def test_runner_seeds_both_founders_and_preserves_existing_records(
     with psycopg.connect(founder_database_url) as conn:
         rows = conn.execute(
             """SELECT a.id,a.username,a.role,a.password_hash,u.id,u.first_name,u.last_name,
-            p.headline,r.verification_required,r.verified_email
+            p.headline,r.verification_required,r.verified_at
             FROM operational.accounts a JOIN operational.users u ON u.account_id=a.id
             JOIN operational.professional_profiles p ON p.user_id=u.id
             JOIN operational.account_recovery_identity r ON r.account_id=a.id

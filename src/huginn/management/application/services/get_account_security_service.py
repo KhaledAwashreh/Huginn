@@ -13,13 +13,11 @@ from huginn.management.application.services.signup_service import _LifecycleOper
 class GetAccountSecurityService(_LifecycleOperations):
     def execute(self, request: GetAccountSecurityRequest) -> GetAccountSecurityResponse:
         with self._uow_factory() as uow:
-            account, user = self._owner(uow, request.principal)
+            account, _ = self._owner(uow, request.principal)
             identity = self._identity(uow, account.id)
             return GetAccountSecurityResponse(
                 AccountSecurity(
-                    identity.verified_email or user.email,
-                    identity.pending_email,
-                    identity.verification_required,
-                    identity.verified_email is not None,
+                    email_verification_required=identity.verification_required,
+                    email_verified=identity.verified_at is not None,
                 )
             )

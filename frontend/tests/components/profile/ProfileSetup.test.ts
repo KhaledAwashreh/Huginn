@@ -14,7 +14,7 @@ import { openSettingsKey } from '@/shared/navigation/settingsSections';
 const state = vi.hoisted(() => ({
   request: vi.fn(),
   session: { value: null as unknown },
-  security: { value: { account_email: 'account@example.com', email_verified: true } },
+  security: { value: { email_verified: true } },
 }));
 vi.mock('@/features/account-lifecycle/composables/useAccountSecurity', () => ({
   useAccountSecurity: () => ({ data: state.security, isPending: { value: false } }),
@@ -193,7 +193,7 @@ it('shows the account email as read-only and opens Security for changes', async 
   const { wrapper, openSettings } = setup();
   await flushPromises();
   const address = wrapper.get('#profile-email').element;
-  expect(address).toHaveProperty('value', 'account@example.com');
+  expect(address).toHaveProperty('value', saved.user.email);
   expect(address).toHaveProperty('readOnly', true);
   await wrapper.get('button[aria-label="Change email"]').trigger('click');
   expect(openSettings).toHaveBeenCalledExactlyOnceWith('security');

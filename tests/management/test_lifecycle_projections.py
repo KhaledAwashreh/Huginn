@@ -37,16 +37,14 @@ from huginn.management.persistence.row_models.lifecycle_throttle import (
 )
 
 
-def test_account_security_projection_hides_addresses_and_is_frozen():
+def test_account_security_projection_exposes_only_verification_state():
     security = AccountSecurity(
-        account_email="private@example.test",
-        pending_email="pending@example.test",
         email_verification_required=True,
         email_verified=False,
     )
 
-    assert "private@example.test" not in repr(security)
-    assert "pending@example.test" not in repr(security)
+    assert not hasattr(security, "account_email")
+    assert not hasattr(security, "pending_email")
     with pytest.raises(FrozenInstanceError):
         security.email_verified = True
 
@@ -111,8 +109,6 @@ def test_identity_row_rejects_unknown_persisted_fields():
         AccountRecoveryIdentityRow(
             account_id=uuid4(),
             verification_required=True,
-            pending_email="private@example.test",
-            verified_email=None,
             verified_at=None,
             created_at=now,
             updated_at=now,
@@ -127,7 +123,7 @@ def test_proof_row_accepts_only_lifecycle_purposes_and_has_no_updated_at():
         "account_id": uuid4(),
         "token_digest": "digest-value",
         "purpose": "verify_email",
-        "destination": "private@example.test",
+        "destination_digest": "destination-hmac",
         "expires_at": datetime(2026, 1, 2, tzinfo=UTC),
         "consumed_at": None,
         "superseded": False,
@@ -138,7 +134,7 @@ def test_proof_row_accepts_only_lifecycle_purposes_and_has_no_updated_at():
 
     assert row.purpose == "verify_email"
     assert "digest-value" not in repr(row)
-    assert "private@example.test" not in repr(row)
+    assert "destination-hmac" not in repr(row)
     with pytest.raises(ValidationError):
         AccountLifecycleProofRow(**{**values, "purpose": "other"})
     with pytest.raises(ValidationError):

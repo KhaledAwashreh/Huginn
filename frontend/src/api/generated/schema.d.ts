@@ -1116,14 +1116,10 @@ export interface components {
     schemas: {
         /** AccountSecurityResponse */
         AccountSecurityResponse: {
-            /** Account Email */
-            account_email: string;
             /** Email Verification Required */
             email_verification_required: boolean;
             /** Email Verified */
             email_verified: boolean;
-            /** Pending Email */
-            pending_email: string | null;
         };
         /** ActiveInvocationErrorResponse */
         ActiveInvocationErrorResponse: {

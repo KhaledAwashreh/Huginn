@@ -9,8 +9,12 @@ from huginn.management.domain.errors.errors import (
     NotFoundError,
     ValidationDomainError,
 )
+from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 from huginn.management.persistence.contracts.repositories.account import (
     AccountRepository,
+)
+from huginn.management.persistence.contracts.repositories.account_lifecycle_proof import (
+    AccountLifecycleProofRepository,
 )
 from huginn.management.persistence.contracts.repositories.account_recovery_identity import (
     AccountRecoveryIdentityRepository,
@@ -31,6 +35,7 @@ class AccountAdminService:
         recovery_identities_factory: Callable[
             [UnitOfWorkProtocol], AccountRecoveryIdentityRepository
         ],
+        proofs_factory: Callable[[UnitOfWorkProtocol], AccountLifecycleProofRepository],
         sessions_factory: Callable[[UnitOfWorkProtocol], SessionRepository],
         clock: Callable[[], datetime] | None = None,
         hash_password_fn: Callable[[Password], str] | None = None,
@@ -38,6 +43,7 @@ class AccountAdminService:
         self._uow_factory = unit_of_work_factory
         self._accounts_factory = accounts_factory
         self._recovery_identities_factory = recovery_identities_factory
+        self._proofs_factory = proofs_factory
         self._sessions_factory = sessions_factory
         self._clock = clock or (lambda: datetime.now(UTC))
         self._hash_password = hash_password_fn or hash_password
@@ -65,9 +71,15 @@ class AccountAdminService:
                 is None
             ):
                 raise NotFoundError("account not found")
-            self._recovery_identities_factory(uow).cancel_pending_replacement(
+            identity = self._recovery_identities_factory(uow).get_by_account_id(
                 account_id
             )
+            if identity is not None and (
+                identity.verified_at is not None or not identity.verification_required
+            ):
+                self._proofs_factory(uow).supersede_for_account(
+                    account_id, ProofPurpose.VERIFY_EMAIL
+                )
             self._sessions_factory(uow).revoke_for_account(account_id, self._now())
             uow.commit()
 

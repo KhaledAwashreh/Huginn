@@ -317,6 +317,9 @@ def create_account_administration_services(
             make_uow,
             accounts_factory=accounts,
             recovery_identities_factory=recovery_identities,
+            proofs_factory=lambda work: PostgresAccountLifecycleProofRepository(
+                work.connection
+            ),
             sessions_factory=lambda work: PostgresSessionRepository(work.connection),
             hash_password_fn=hash_password,
         ),
@@ -392,6 +395,9 @@ def create_app(
             accounts_factory=lambda uow: PostgresAccountRepository(uow.connection),
             recovery_identities_factory=lambda uow: (
                 PostgresAccountRecoveryIdentityRepository(uow.connection)
+            ),
+            proofs_factory=lambda uow: PostgresAccountLifecycleProofRepository(
+                uow.connection
             ),
             sessions_factory=make_sessions,
             clock=clock,

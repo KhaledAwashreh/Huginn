@@ -68,8 +68,11 @@ from huginn.management.persistence.contracts.repositories.session import (
 from huginn.management.persistence.contracts.repositories.user import UserRepository
 from huginn.management.persistence.contracts.unit_of_work import UnitOfWorkProtocol
 from huginn.management.security.lifecycle_proofs import (
+    digest_lifecycle_destination,
     digest_lifecycle_proof,
+    encode_lifecycle_replacement,
     generate_lifecycle_proof,
+    lifecycle_replacement_address,
 )
 from huginn.management.security.passwords import (
     Password,
@@ -184,6 +187,7 @@ class _LifecycleOperations:
         destination: str,
         *,
         cooldown: bool = True,
+        replacement: bool = False,
     ) -> bool:
         now = self._now()
         outbox = self._outbox_factory(uow)
@@ -197,6 +201,8 @@ class _LifecycleOperations:
         if self._cipher is None:
             raise LifecycleIntegrityError("Account mail delivery is unavailable")
         token = self._token_generator()
+        if replacement:
+            token = encode_lifecycle_replacement(token, destination)
         ttl = (
             self._config.verification_ttl_seconds
             if purpose == ProofPurpose.VERIFY_EMAIL
@@ -207,7 +213,7 @@ class _LifecycleOperations:
             account.id,
             digest_lifecycle_proof(token),
             purpose,
-            destination,
+            digest_lifecycle_destination(destination),
             now + timedelta(seconds=ttl),
             None,
             False,
@@ -230,9 +236,10 @@ class _LifecycleOperations:
 
     def _proof(
         self, uow: UnitOfWorkProtocol, token: str, purpose: ProofPurpose
-    ) -> tuple[Account, AccountLifecycleProof]:
+    ) -> tuple[Account, User, AccountLifecycleProof, str]:
         try:
             digest = digest_lifecycle_proof(token)
+            replacement = lifecycle_replacement_address(token)
         except ValueError as exc:
             raise LifecycleProofError("This link is invalid or expired") from exc
         repo = self._proofs_factory(uow)
@@ -243,25 +250,42 @@ class _LifecycleOperations:
         if account is None:
             raise LifecycleProofError("This link is invalid or expired")
         identity = self._identity(uow, located.account_id)
+        user = self._users_factory(uow).get_by_account_id(account.id)
         proof = repo.get_by_digest(digest)
-        destination = (
-            identity.pending_email
-            if purpose == ProofPurpose.VERIFY_EMAIL
-            else identity.verified_email
-        )
         if (
-            account is None
-            or account.status != "active"
+            account.status != "active"
+            or user is None
             or proof is None
             or proof.account_id != account.id
             or proof.purpose != purpose
-            or proof.destination != destination
+            or (
+                purpose == ProofPurpose.RESET_PASSWORD
+                and (identity.verified_at is None or replacement is not None)
+            )
             or proof.consumed_at is not None
             or proof.superseded
             or proof.expires_at <= self._now()
         ):
             raise LifecycleProofError("This link is invalid or expired")
-        return account, proof
+        destination = replacement or user.email
+        if proof.destination_digest != digest_lifecycle_destination(destination):
+            raise LifecycleProofError("This link is invalid or expired")
+        return account, user, proof, destination
+
+    def _active_user_for_email(
+        self, uow: UnitOfWorkProtocol, email: str
+    ) -> tuple[Account, User] | None:
+        users = self._users_factory(uow)
+        located = users.get_by_email(email)
+        if located is None:
+            return None
+        account = self._accounts_factory(uow).get_by_id_for_update(located.account_id)
+        if account is None or account.status != "active":
+            return None
+        current = users.get_by_account_id(account.id)
+        if current is None or current.email.strip().lower() != email:
+            return None
+        return account, current
 
     def _owner(
         self, uow: UnitOfWorkProtocol, principal: Principal
@@ -312,19 +336,15 @@ class SignupService(_LifecycleOperations):
             with self._uow_factory() as uow:
                 accounts = self._accounts_factory(uow)
                 if (
-                    (
-                        request.username is not None
-                        and accounts.get_by_normalized_username(fields[0]) is not None
-                    )
-                    or self._users_factory(uow).get_by_email(fields[3]) is not None
-                    or self._recovery_factory(uow).get_by_email(fields[3]) is not None
-                ):
+                    request.username is not None
+                    and accounts.get_by_normalized_username(fields[0]) is not None
+                ) or self._users_factory(uow).get_by_email(fields[3]) is not None:
                     return SignupResponse()
                 account = accounts.create(NewAccount(fields[0], encoded))
                 user = self._users_factory(uow).create(NewUser(account.id, *fields[1:]))
                 self._profiles_factory(uow).create(NewProfessionalProfile(user.id))
                 self._recovery_factory(uow).create(
-                    account.id, verification_required=True, pending_email=fields[3]
+                    account.id, verification_required=True
                 )
                 self._queue(
                     uow, account, ProofPurpose.VERIFY_EMAIL, fields[3], cooldown=False
@@ -334,7 +354,6 @@ class SignupService(_LifecycleOperations):
             if getattr(exc.__cause__, "constraint_name", None) not in {
                 "accounts_username_lower_key",
                 "users_email_lower_key",
-                "account_recovery_identity_email_lower_key",
             }:
                 raise
         return SignupResponse()

@@ -51,6 +51,8 @@ from huginn.management.application.services.verify_email_service import (
 from huginn.management.domain.errors.errors import ValidationDomainError
 from huginn.management.domain.errors.lifecycle import LifecycleProofError
 from huginn.management.domain.value_objects.common import Principal
+from huginn.management.security.lifecycle_proofs import digest_lifecycle_destination
+from huginn.management.security.passwords import hash_password
 from tests.lifecycle_service_helpers import account, queued, services, signup_request
 from tests.postgres_harness import provisioned_postgres
 
@@ -90,9 +92,10 @@ def test_signup_atomic_identity_proof_encrypted_intent_and_duplicate_work(
     assert len(calls) == 2
     with psycopg.connect(url) as conn:
         assert conn.execute(
-            "SELECT verification_required,pending_email,verified_email FROM operational.account_recovery_identity WHERE account_id=%s",
+            "SELECT r.verification_required,r.verified_at,u.email FROM operational.account_recovery_identity r "
+            "JOIN operational.users u USING (account_id) WHERE account_id=%s",
             (account_id,),
-        ).fetchone() == (True, request.email, None)
+        ).fetchone() == (True, None, request.email)
         assert (
             conn.execute(
                 "SELECT count(*) FROM operational.professional_profiles p JOIN operational.users u ON u.id=p.user_id WHERE u.account_id=%s",
@@ -173,7 +176,7 @@ def test_concurrent_verification_consumes_once_and_disabled_never_reactivates(
         )
         assert (
             conn.execute(
-                "SELECT verified_email FROM operational.account_recovery_identity WHERE account_id=%s",
+                "SELECT verified_at FROM operational.account_recovery_identity WHERE account_id=%s",
                 (disabled_id,),
             ).fetchone()[0]
             is None
@@ -190,7 +193,7 @@ def test_expired_wrong_purpose_and_destination_proofs_fail(lifecycle_database_ur
         )
     with psycopg.connect(url) as conn:
         conn.execute(
-            "UPDATE operational.account_recovery_identity SET pending_email=\x27different@example.test\x27 WHERE account_id=%s",
+            "UPDATE operational.users SET email=\x27different@example.test\x27 WHERE account_id=%s",
             (account_id,),
         )
     with pytest.raises(LifecycleProofError):
@@ -199,8 +202,8 @@ def test_expired_wrong_purpose_and_destination_proofs_fail(lifecycle_database_ur
         )
     with psycopg.connect(url) as conn:
         conn.execute(
-            "UPDATE operational.account_recovery_identity SET pending_email=\x27original@example.test\x27 WHERE account_id=%s",
-            (account_id,),
+            "UPDATE operational.users SET email=%s WHERE account_id=%s",
+            (message.recipient, account_id),
         )
         conn.execute(
             "UPDATE operational.account_lifecycle_proofs SET created_at=%s, expires_at=%s WHERE account_id=%s",
@@ -260,17 +263,13 @@ def test_resend_cooldown_generic_receipts_and_persisted_limits(lifecycle_databas
             )
 
 
-def test_reset_concurrent_atomic_revocation_and_contact_separate(
+def test_reset_concurrent_atomic_revocation(
     lifecycle_database_url,
 ):
     url = lifecycle_database_url
     build, cipher, request, account_id, user_id = _signup(url)
     _verify(build, cipher, url, account_id)
     with psycopg.connect(url) as conn:
-        conn.execute(
-            "UPDATE operational.users SET email=\x27contact@example.test\x27 WHERE id=%s",
-            (user_id,),
-        )
         for _ in range(2):
             conn.execute(
                 "INSERT INTO operational.sessions (account_id,token_digest,csrf_digest,expires_at) VALUES (%s,%s,%s,%s)",
@@ -289,8 +288,8 @@ def test_reset_concurrent_atomic_revocation_and_contact_separate(
     with psycopg.connect(url) as conn:
         conn.execute(
             "INSERT INTO operational.account_lifecycle_proofs "
-            "(id,account_id,token_digest,purpose,destination,expires_at,created_at) "
-            "SELECT %s,account_id,%s,purpose,destination,expires_at,created_at "
+            "(id,account_id,token_digest,purpose,destination_digest,expires_at,created_at) "
+            "SELECT %s,account_id,%s,purpose,destination_digest,expires_at,created_at "
             "FROM operational.account_lifecycle_proofs WHERE account_id=%s "
             "AND purpose='reset_password' LIMIT 1",
             (uuid4(), uuid4().hex * 2, account_id),
@@ -327,7 +326,7 @@ def test_reset_concurrent_atomic_revocation_and_contact_separate(
         .execute(GetAccountSecurityRequest(Principal(account_id, user_id)))
         .security
     )
-    assert security.account_email == request.email and security.email_verified
+    assert security.email_verified
     with pytest.raises(LifecycleConflictError):
         build(EnrollRecoveryEmailService).execute(
             EnrollRecoveryEmailRequest(Principal(account_id, user_id))
@@ -343,15 +342,17 @@ def test_verifying_replacement_switches_contact_and_invalidates_old_reset_proof(
 ):
     url = lifecycle_database_url
     now = datetime.now(UTC)
-    build, cipher, request, account_id, user_id = _signup(url, clock=lambda: now)
+    build, cipher, request, account_id, user_id = _signup(
+        url, clock=lambda: now, hash_password_fn=hash_password
+    )
     _verify(build, cipher, url, account_id)
     replacement = f"{uuid4()}@example.test"
-    with psycopg.connect(url) as conn:
-        conn.execute(
-            "UPDATE operational.account_recovery_identity SET pending_email=%s WHERE account_id=%s",
-            (replacement, account_id),
-        )
     now += timedelta(minutes=2)
+    build(EnrollRecoveryEmailService).execute(
+        EnrollRecoveryEmailRequest(
+            Principal(account_id, user_id), replacement, request.password, str(uuid4())
+        )
+    )
     build(ForgotPasswordService).execute(
         ForgotPasswordRequest(replacement, str(uuid4()))
     )
@@ -374,14 +375,28 @@ def test_verifying_replacement_switches_contact_and_invalidates_old_reset_proof(
     )
     verify = queued(url, cipher, account_id, "verify_email")
     assert verify.recipient == replacement
+    with psycopg.connect(url) as conn:
+        assert conn.execute(
+            "SELECT destination_digest FROM operational.account_lifecycle_proofs "
+            "WHERE account_id=%s AND purpose='verify_email' AND consumed_at IS NULL AND NOT superseded",
+            (account_id,),
+        ).fetchone() == (digest_lifecycle_destination(replacement),)
+        conn.execute(
+            "UPDATE operational.lifecycle_mail_outbox o "
+            "SET state='sent', sent_at=now(), encrypted_payload=NULL "
+            "FROM operational.account_lifecycle_proofs p "
+            "WHERE o.proof_id=p.id AND p.account_id=%s AND p.purpose='verify_email' "
+            "AND p.consumed_at IS NULL AND NOT p.superseded",
+            (account_id,),
+        )
     build(VerifyEmailService).execute(VerifyEmailRequest(verify.token, str(uuid4())))
 
     with psycopg.connect(url) as conn:
         assert conn.execute(
-            "SELECT u.email,r.verified_email,r.pending_email FROM operational.users u "
+            "SELECT u.email,r.verified_at IS NOT NULL FROM operational.users u "
             "JOIN operational.account_recovery_identity r USING (account_id) WHERE u.id=%s",
             (user_id,),
-        ).fetchone() == (replacement, replacement, None)
+        ).fetchone() == (replacement, True)
         assert conn.execute(
             "SELECT superseded,consumed_at FROM operational.account_lifecycle_proofs "
             "WHERE account_id=%s AND purpose='reset_password'",
@@ -398,18 +413,16 @@ def test_reset_cancels_pending_email_change_without_changing_verified_email(
 ):
     url = lifecycle_database_url
     now = datetime.now(UTC)
-    build, cipher, request, account_id, _ = _signup(url, clock=lambda: now)
+    build, cipher, request, account_id, user_id = _signup(
+        url, clock=lambda: now, hash_password_fn=hash_password
+    )
     _verify(build, cipher, url, account_id)
     replacement = f"{uuid4()}@example.test"
-    with psycopg.connect(url) as conn:
-        conn.execute(
-            "UPDATE operational.account_recovery_identity SET pending_email=%s "
-            "WHERE account_id=%s",
-            (replacement, account_id),
-        )
     now += timedelta(minutes=2)
-    build(ResendVerificationService).execute(
-        ResendVerificationRequest(replacement, str(uuid4()))
+    build(EnrollRecoveryEmailService).execute(
+        EnrollRecoveryEmailRequest(
+            Principal(account_id, user_id), replacement, request.password, str(uuid4())
+        )
     )
     verify = queued(url, cipher, account_id, "verify_email")
     build(ForgotPasswordService).execute(
@@ -422,10 +435,10 @@ def test_reset_cancels_pending_email_change_without_changing_verified_email(
 
     with psycopg.connect(url) as conn:
         assert conn.execute(
-            "SELECT verified_email,pending_email FROM operational.account_recovery_identity "
-            "WHERE account_id=%s",
+            "SELECT u.email,r.verified_at IS NOT NULL FROM operational.users u "
+            "JOIN operational.account_recovery_identity r USING (account_id) WHERE u.account_id=%s",
             (account_id,),
-        ).fetchone() == (request.email, None)
+        ).fetchone() == (request.email, True)
         assert conn.execute(
             "SELECT superseded FROM operational.account_lifecycle_proofs "
             "WHERE account_id=%s AND purpose='verify_email' AND consumed_at IS NULL",
@@ -437,14 +450,14 @@ def test_reset_cancels_pending_email_change_without_changing_verified_email(
         )
 
 
-def test_initial_trusted_enrollment_snapshots_contact_and_missing_identity_fails_closed(
+def test_initial_trusted_enrollment_binds_current_email_and_missing_identity_fails_closed(
     lifecycle_database_url,
 ):
     url = lifecycle_database_url
     build, cipher, request, account_id, user_id = _signup(url)
     with psycopg.connect(url) as conn:
         conn.execute(
-            "UPDATE operational.account_recovery_identity SET verification_required=false,pending_email=NULL WHERE account_id=%s",
+            "UPDATE operational.account_recovery_identity SET verification_required=false WHERE account_id=%s",
             (account_id,),
         )
         conn.execute(
@@ -465,13 +478,10 @@ def test_initial_trusted_enrollment_snapshots_contact_and_missing_identity_fails
             "UPDATE operational.users SET email=\x27changed@example.test\x27 WHERE id=%s",
             (user_id,),
         )
-    build(VerifyEmailService).execute(VerifyEmailRequest(message.token, str(uuid4())))
-    assert (
-        build(GetAccountSecurityService)
-        .execute(GetAccountSecurityRequest(Principal(account_id, user_id)))
-        .security.account_email
-        == message.recipient
-    )
+    with pytest.raises(LifecycleProofError):
+        build(VerifyEmailService).execute(
+            VerifyEmailRequest(message.token, str(uuid4()))
+        )
     with psycopg.connect(url) as conn:
         conn.execute(
             "DELETE FROM operational.account_recovery_identity WHERE account_id=%s",
@@ -483,6 +493,43 @@ def test_initial_trusted_enrollment_snapshots_contact_and_missing_identity_fails
         .message
         == "Check your email for next steps"
     )
+
+
+def test_public_resend_does_not_displace_a_trusted_owners_email_change(
+    lifecycle_database_url,
+):
+    url = lifecycle_database_url
+    now = datetime.now(UTC)
+    build, cipher, request, account_id, user_id = _signup(
+        url, clock=lambda: now, hash_password_fn=hash_password
+    )
+    with psycopg.connect(url) as conn:
+        conn.execute(
+            "UPDATE operational.account_recovery_identity SET verification_required=false "
+            "WHERE account_id=%s",
+            (account_id,),
+        )
+    replacement = f"{uuid4()}@example.test"
+    now += timedelta(minutes=2)
+    build(EnrollRecoveryEmailService).execute(
+        EnrollRecoveryEmailRequest(
+            Principal(account_id, user_id), replacement, request.password, str(uuid4())
+        )
+    )
+    requested = queued(url, cipher, account_id, "verify_email")
+    now += timedelta(minutes=2)
+    for address in (request.email, replacement):
+        build(ResendVerificationService).execute(
+            ResendVerificationRequest(address, str(uuid4()))
+        )
+    assert queued(url, cipher, account_id, "verify_email") == requested
+    build(VerifyEmailService).execute(VerifyEmailRequest(requested.token, str(uuid4())))
+    with psycopg.connect(url) as conn:
+        assert conn.execute(
+            "SELECT u.email,r.verified_at IS NOT NULL FROM operational.users u "
+            "JOIN operational.account_recovery_identity r USING (account_id) WHERE u.id=%s",
+            (user_id,),
+        ).fetchone() == (replacement, True)
 
 
 def test_concurrent_duplicate_signup_returns_receipts_without_partial_rows(

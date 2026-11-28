@@ -10,6 +10,7 @@ from huginn.management.app import create_account_administration_services, create
 from huginn.management.application.commands.provisioning import ProvisionIdentity
 from huginn.management.config import ManagementConfig
 from huginn.management.security.encrypted_proof_cipher import EncryptedProofCipher
+from huginn.management.security.lifecycle_proofs import digest_lifecycle_destination
 
 
 def _settings(database_url):
@@ -86,7 +87,11 @@ def test_public_signup_verification_login_contact_change_and_reset(
         csrf = login.json()["csrf_token"]
         security = client.get("/api/v1/me/account-security")
         assert security.status_code == 200
-        assert security.json()["account_email"] == _signup(username)["email"]
+        assert security.json() == {
+            "email_verification_required": True,
+            "email_verified": True,
+        }
+        assert client.get("/api/v1/me").json()["email"] == email
         assert security.headers["cache-control"] == "no-store"
         assert (
             client.patch(
@@ -144,16 +149,17 @@ def test_signup_accepts_email_without_a_username(management_database_url):
         response = client.post("/api/v1/accounts", json=payload)
         assert response.status_code == 202
     with psycopg.connect(management_database_url) as connection:
-        username, pending, verified = connection.execute(
-            "SELECT a.username, r.pending_email, r.verified_email "
+        username, verified, destination_digest = connection.execute(
+            "SELECT a.username, r.verified_at, p.destination_digest "
             "FROM operational.users u JOIN operational.accounts a ON a.id=u.account_id "
             "JOIN operational.account_recovery_identity r ON r.account_id=a.id "
+            "JOIN operational.account_lifecycle_proofs p ON p.account_id=a.id "
             "WHERE u.email=%s",
             (payload["email"],),
         ).fetchone()
     assert username.startswith("account-")
-    assert pending == payload["email"]
     assert verified is None
+    assert destination_digest == digest_lifecycle_destination(payload["email"])
 
 
 def test_account_email_changes_only_after_verification(management_database_url):
@@ -182,10 +188,12 @@ def test_account_email_changes_only_after_verification(management_database_url):
         change = {"email": replacement, "current_password": signup["password"]}
         response = client.post(endpoint, headers=csrf, json=change)
         assert response.status_code == 429
-        security = client.get("/api/v1/me/account-security").json()
-        assert security["account_email"] == current_email
-        assert security["pending_email"] is None
-        assert "username" not in security
+        assert client.get("/api/v1/me").json()["email"] == current_email
+        assert client.get("/api/v1/me/account-security").json() == {
+            "email_verification_required": True,
+            "email_verified": True,
+        }
+        assert _message(config, username, "verify_email") == initial
         now += timedelta(minutes=5)
 
         assert (
@@ -198,9 +206,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
         )
         response = client.post(endpoint, headers=csrf, json=change)
         assert response.status_code == 202, response.text
-        security = client.get("/api/v1/me/account-security").json()
-        assert security["account_email"] == current_email
-        assert security["pending_email"] == replacement
+        assert client.get("/api/v1/me").json()["email"] == current_email
         assert (
             client.post(
                 "/api/v1/sessions", json={**credentials, "email": replacement}
@@ -225,9 +231,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
             == 204
         )
 
-        security = client.get("/api/v1/me/account-security").json()
-        assert security["account_email"] == replacement
-        assert security["pending_email"] is None
+        assert client.get("/api/v1/me/account-security").json()["email_verified"]
         assert client.get("/api/v1/me").json()["email"] == replacement
         assert client.post("/api/v1/sessions", json=credentials).status_code == 401
         login = client.post(
@@ -276,7 +280,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
             ).status_code
             == 200
         )
-        assert client.get("/api/v1/me/account-security").json()["pending_email"] is None
+        assert client.get("/api/v1/me").json()["email"] == replacement
 
 
 def test_lifecycle_receipts_validation_origin_and_proof_errors_are_safe(
@@ -447,9 +451,9 @@ def test_authenticated_initial_enrollment_is_csrf_protected_and_snapshot_bound(
             == 204
         )
         assert (
-            client.get("/api/v1/me/account-security").json()["account_email"]
-            == "trusted-original@example.test"
+            client.get("/api/v1/me").json()["email"] == "trusted-original@example.test"
         )
+        assert client.get("/api/v1/me/account-security").json()["email_verified"]
         assert (
             client.post(
                 "/api/v1/me/recovery-email-verifications", json={}, headers=headers

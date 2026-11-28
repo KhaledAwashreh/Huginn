@@ -19,9 +19,13 @@ from huginn.management.domain.entities.account import Account
 from huginn.management.domain.entities.session import Session
 from huginn.management.domain.errors.errors import ValidationDomainError
 from huginn.management.domain.value_objects.common import Principal
+from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 from huginn.management.domain.value_objects.session import NewSession
 from huginn.management.persistence.contracts.repositories.account import (
     AccountRepository,
+)
+from huginn.management.persistence.contracts.repositories.account_lifecycle_proof import (
+    AccountLifecycleProofRepository,
 )
 from huginn.management.persistence.contracts.repositories.account_recovery_identity import (
     AccountRecoveryIdentityRepository,
@@ -130,6 +134,8 @@ class AuthenticationService:
             [UnitOfWorkProtocol], AccountRecoveryIdentityRepository
         ]
         | None = None,
+        proofs_factory: Callable[[UnitOfWorkProtocol], AccountLifecycleProofRepository]
+        | None = None,
         sessions_factory: Callable[[UnitOfWorkProtocol], SessionRepository]
         | None = None,
         clock: Callable[[], datetime] | None = None,
@@ -145,6 +151,7 @@ class AuthenticationService:
         self._throttle = throttle
         self._accounts_factory = accounts_factory
         self._recovery_identities_factory = recovery_identities_factory
+        self._proofs_factory = proofs_factory
         self._sessions_factory = sessions_factory
         self._clock = clock
         self._token_generator = token_generator
@@ -187,16 +194,8 @@ class AuthenticationService:
         )
 
     def _account_for_email(self, email: str) -> Account | None:
-        if self._recovery_identities_factory is None:
-            raise LifecycleIntegrityError("account recovery identity is unavailable")
         with self._uow_factory() as uow:
-            recovery = self._recovery_identities_factory(uow).get_by_verified_email(
-                email
-            )
-            accounts = self._accounts(uow)
-            if recovery is not None:
-                return accounts.get_by_id(recovery.account_id)
-            return accounts.get_by_trusted_owner_email(email)
+            return self._accounts(uow).get_by_email(email)
 
     def login(
         self,
@@ -263,20 +262,12 @@ class AuthenticationService:
                         raise LifecycleIntegrityError(
                             "account recovery identity is unavailable"
                         )
-                    if (
-                        recovery.verification_required
-                        and recovery.verified_email is None
-                    ):
+                    if recovery.verification_required and recovery.verified_at is None:
                         verified = False
-                    # The verified address may have changed before we acquired the lock.
-                    if email is not None:
-                        if recovery.verified_email is not None:
-                            verified = (
-                                verified and recovery.verified_email.lower() == email
-                            )
-                        elif verified:
-                            trusted = accounts.get_by_trusted_owner_email(email)
-                            verified = trusted is not None and trusted.id == account.id
+                    # Recheck the address after locking the account against changes.
+                    if email is not None and verified:
+                        owner = accounts.get_by_email(email)
+                        verified = owner is not None and owner.id == account.id
                 if account is None or account.status != "active" or not verified:
                     raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE)
 
@@ -353,9 +344,9 @@ class AuthenticationService:
                 raise AuthenticationError("current password is incorrect")
             if accounts.set_password_hash(account.id, self._hasher()(new)) is None:
                 raise AuthenticationError("current password is incorrect")
-            if self._recovery_identities_factory is not None:
-                self._recovery_identities_factory(uow).cancel_pending_replacement(
-                    account.id
+            if self._proofs_factory is not None:
+                self._proofs_factory(uow).supersede_for_account(
+                    account.id, ProofPurpose.VERIFY_EMAIL
                 )
             self._session_operations(self._sessions(uow)).revoke_account(account.id)
             uow.commit()

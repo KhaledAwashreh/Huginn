@@ -9,6 +9,7 @@ from huginn.management.application.protocols.proof_cipher import ProofCipher
 from huginn.management.application.read_models.lifecycle_mail_message import (
     LifecycleMailMessage,
 )
+from huginn.management.security.lifecycle_proofs import is_lifecycle_proof
 
 
 class EncryptedProofCipher(ProofCipher):
@@ -48,9 +49,7 @@ class EncryptedProofCipher(ProofCipher):
                 or not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", recipient)
             ):
                 raise ValueError
-            if not isinstance(token, str) or not re.fullmatch(
-                r"[A-Za-z0-9_-]{1,1024}", token
-            ):
+            if not is_lifecycle_proof(token):
                 raise ValueError
             return LifecycleMailMessage(recipient, data["purpose"], token)
         except (InvalidToken, ValueError, TypeError, UnicodeError) as exc:

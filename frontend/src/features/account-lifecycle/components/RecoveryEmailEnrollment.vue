@@ -6,9 +6,11 @@ import { ApiError } from '../../../api/apiError';
 import ActionFeedback from '../../../shared/ui/ActionFeedback.vue';
 import LoadingState from '../../../shared/ui/LoadingState.vue';
 import ErrorState from '../../../shared/ui/ErrorState.vue';
+import { useAccount } from '../../configuration/account/composables/useAccount';
 import { useAccountSecurity } from '../composables/useAccountSecurity';
 import { enrollRecoveryEmail } from '../api/enrollRecoveryEmail';
 const security = useAccountSecurity();
+const { account } = useAccount();
 const pending = ref(false);
 const message = ref('');
 const receipt = ref('');
@@ -47,7 +49,6 @@ async function requestVerification(): Promise<void> {
     );
     receipt.value = 'Verification requested. Check your inbox and spam folder for a link.';
     if (isChange) closeChange();
-    await security.refetch();
   } catch (error) {
     message.value =
       error instanceof ApiError && [403, 409, 422, 429].includes(error.status)
@@ -62,23 +63,22 @@ async function requestVerification(): Promise<void> {
 <template>
   <section class="security" aria-labelledby="security-title">
     <h2 id="security-title">Account email</h2>
-    <LoadingState v-if="security.isPending.value" message="Loading account security…" />
+    <LoadingState
+      v-if="security.isPending.value || account.isPending.value"
+      message="Loading account security…"
+    />
     <ErrorState
-      v-else-if="security.isError.value && !security.data.value"
+      v-else-if="!security.data.value || !account.data.value"
       message="Account security could not be loaded. Reload before trying again."
     />
-    <template v-else-if="security.data.value">
+    <template v-else>
       <p>
-        <strong>{{ security.data.value.account_email }}</strong>
+        <strong>{{ account.data.value.email }}</strong>
       </p>
       <p v-if="security.data.value.email_verified">
         Use this email to sign in, reset your password, and receive weekly recommendations.
       </p>
-      <p v-else>Verify your email to enable email sign-in, recovery, and weekly recommendations.</p>
-      <p v-if="security.data.value.pending_email">
-        Waiting for verification at <strong>{{ security.data.value.pending_email }}</strong
-        >.
-      </p>
+      <p v-else>Verify your email for password recovery and weekly recommendations.</p>
       <form v-if="changing" class="change-form" @submit.prevent="requestVerification">
         <label for="new-account-email">New email</label>
         <InputText

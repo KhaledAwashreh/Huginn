@@ -47,8 +47,6 @@ def get_account_security(
     response.headers["Cache-Control"] = "no-store"
     response.headers["Vary"] = "Cookie"
     return AccountSecurityResponse(
-        account_email=security.account_email,
-        pending_email=security.pending_email,
         email_verification_required=security.email_verification_required,
         email_verified=security.email_verified,
     )

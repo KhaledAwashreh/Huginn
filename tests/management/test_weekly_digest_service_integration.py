@@ -98,11 +98,10 @@ def _subscribe(context):
     with psycopg.connect(context.database_url) as connection:
         connection.execute(
             "INSERT INTO operational.account_recovery_identity "
-            "(account_id,verification_required,verified_email,verified_at) "
-            "VALUES (%s,true,%s,%s)",
+            "(account_id,verification_required,verified_at) "
+            "VALUES (%s,true,%s)",
             (
                 context.account_id,
-                f"weekly-{context.suffix}@example.test",
                 context.current_time[0],
             ),
         )
@@ -1236,9 +1235,8 @@ def test_recipient_change_before_authorization_suppresses_old_frozen_recipient(
         context.current_time[0] += timedelta(seconds=2)
         with psycopg.connect(context.database_url) as connection:
             connection.execute(
-                "UPDATE operational.account_recovery_identity "
-                "SET verified_email=%s,verified_at=%s WHERE account_id=%s",
-                (replacement_email, context.current_time[0], context.account_id),
+                "UPDATE operational.users SET email=%s WHERE account_id=%s",
+                (replacement_email, context.account_id),
             )
         return base_authorize(*args)
 
@@ -1247,8 +1245,7 @@ def test_recipient_change_before_authorization_suppresses_old_frozen_recipient(
     with psycopg.connect(context.database_url) as connection:
         assert (
             connection.execute(
-                "SELECT verified_email FROM operational.account_recovery_identity "
-                "WHERE account_id=%s",
+                "SELECT email FROM operational.users WHERE account_id=%s",
                 (context.account_id,),
             ).fetchone()[0]
             == replacement_email

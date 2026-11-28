@@ -56,13 +56,13 @@ def test_owner_provisioning_creates_trusted_recovery_identity(
                 (identity.account_id,),
             ).fetchone()[0]
             recovery_identity = connection.execute(
-                "SELECT verification_required, pending_email, verified_email, verified_at "
+                "SELECT verification_required, verified_at "
                 "FROM operational.account_recovery_identity WHERE account_id = %s",
                 (identity.account_id,),
             ).fetchone()
 
         assert contact_email == f"{username.lower()}@example.test"
-        assert recovery_identity == (False, None, None, None)
+        assert recovery_identity == (False, None)
     finally:
         with psycopg.connect(management_database_url) as connection:
             business_id = connection.execute(

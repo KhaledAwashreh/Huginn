@@ -39,8 +39,13 @@ from huginn.management.persistence.contracts.repositories.account_lifecycle_proo
 from huginn.management.persistence.contracts.repositories.account_recovery_identity import (
     AccountRecoveryIdentityRepository,
 )
+from huginn.management.persistence.contracts.repositories.user import UserRepository
 from huginn.management.persistence.contracts.unit_of_work import UnitOfWorkProtocol
-from huginn.management.security.lifecycle_proofs import digest_lifecycle_proof
+from huginn.management.security.lifecycle_proofs import (
+    digest_lifecycle_destination,
+    digest_lifecycle_proof,
+    lifecycle_replacement_address,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +57,7 @@ class DeliverLifecycleMailService:
         *,
         outbox_factory: Callable[[UnitOfWorkProtocol], LifecycleMailOutboxRepository],
         accounts_factory: Callable[[UnitOfWorkProtocol], AccountRepository],
+        users_factory: Callable[[UnitOfWorkProtocol], UserRepository],
         recovery_identities_factory: Callable[
             [UnitOfWorkProtocol], AccountRecoveryIdentityRepository
         ],
@@ -63,6 +69,7 @@ class DeliverLifecycleMailService:
         self._uow_factory = uow_factory
         self._outbox_factory = outbox_factory
         self._accounts_factory = accounts_factory
+        self._users_factory = users_factory
         self._recovery_factory = recovery_identities_factory
         self._proofs_factory = proofs_factory
         self._cipher = cipher
@@ -77,13 +84,14 @@ class DeliverLifecycleMailService:
 
     def _snapshot(
         self, claim: MailDeliveryClaim
-    ) -> tuple[AccountLifecycleProof | None, str | None]:
+    ) -> tuple[AccountLifecycleProof | None, str | None, str | None]:
         with self._uow_factory() as uow:
             self._bound_queries(uow)
             # Identity writers use this same Account-first lock order.
             account = self._accounts_factory(uow).get_by_id_for_update(claim.account_id)
             proof = self._proofs_factory(uow).get_by_id(claim.proof_id)
             identity = self._recovery_factory(uow).get_by_account_id(claim.account_id)
+            user = self._users_factory(uow).get_by_account_id(claim.account_id)
             now = self._now()
             code = None
             if proof is not None and proof.expires_at <= now:
@@ -99,16 +107,15 @@ class DeliverLifecycleMailService:
                 or proof.consumed_at is not None
                 or identity is None
                 or identity.account_id != claim.account_id
-                or proof.destination
-                != (
-                    identity.pending_email
-                    if proof.purpose == ProofPurpose.VERIFY_EMAIL
-                    else identity.verified_email
+                or user is None
+                or (
+                    proof.purpose == ProofPurpose.RESET_PASSWORD
+                    and identity.verified_at is None
                 )
             ):
                 code = "obsolete_proof"
             uow.commit()
-        return proof, code
+        return proof, user.email if user is not None else None, code
 
     @staticmethod
     def _bound_queries(uow: UnitOfWorkProtocol) -> None:
@@ -185,7 +192,7 @@ class DeliverLifecycleMailService:
             logger.debug("Lifecycle mail outcome=idle")
             return DeliverLifecycleMailResponse(None, "idle")
         try:
-            proof, code = self._snapshot(claim)
+            proof, current_email, code = self._snapshot(claim)
         except Exception as error:
             if self._is_timeout(error):
                 return self._lost_claim(claim)
@@ -194,12 +201,22 @@ class DeliverLifecycleMailService:
             return self._settle(
                 claim, state="suppressed", outcome="suppressed", failure_code=code
             )
-        assert proof is not None
+        assert proof is not None and current_email is not None
         try:
             message = self._cipher.decrypt(claim.encrypted_payload)
+            replacement = lifecycle_replacement_address(message.token)
             if (
                 message.purpose != claim.purpose
-                or message.recipient != proof.destination
+                or digest_lifecycle_destination(message.recipient)
+                != proof.destination_digest
+                or (
+                    replacement is not None
+                    and (
+                        proof.purpose != ProofPurpose.VERIFY_EMAIL
+                        or digest_lifecycle_destination(replacement)
+                        != proof.destination_digest
+                    )
+                )
                 or not compare_digest(
                     digest_lifecycle_proof(message.token), proof.token_digest
                 )
@@ -208,6 +225,16 @@ class DeliverLifecycleMailService:
         except Exception:
             return self._settle(
                 claim, state="failed", outcome="failed", failure_code="invalid_payload"
+            )
+        if (
+            replacement is None
+            and digest_lifecycle_destination(current_email) != proof.destination_digest
+        ):
+            return self._settle(
+                claim,
+                state="suppressed",
+                outcome="suppressed",
+                failure_code="obsolete_proof",
             )
         try:
             if not self._owns_claim(claim):

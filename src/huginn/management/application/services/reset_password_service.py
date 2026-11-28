@@ -23,7 +23,7 @@ class ResetPasswordService(_LifecycleOperations):
         self._admit(request.client_ip)
         encoded = self._hash_password(password)
         with self._uow_factory() as uow:
-            account, proof = self._proof(
+            account, _, proof, _ = self._proof(
                 uow, request.token, ProofPurpose.RESET_PASSWORD
             )
             now = self._now()
@@ -39,7 +39,6 @@ class ResetPasswordService(_LifecycleOperations):
                 raise LifecycleIntegrityError("Account security data is unavailable")
             self._sessions_factory(uow).revoke_for_account(account.id, now)
             proofs.supersede_for_account(account.id, ProofPurpose.RESET_PASSWORD)
-            if self._recovery_factory(uow).cancel_pending_replacement(account.id):
-                proofs.supersede_for_account(account.id, ProofPurpose.VERIFY_EMAIL)
+            proofs.supersede_for_account(account.id, ProofPurpose.VERIFY_EMAIL)
             uow.commit()
         return ResetPasswordResponse()

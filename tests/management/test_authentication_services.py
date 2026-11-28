@@ -62,8 +62,8 @@ class Accounts:
         self.id_locked_lookups.append(account_id)
         return self.get_by_id(account_id)
 
-    def get_by_trusted_owner_email(self, _):
-        return None
+    def get_by_email(self, _):
+        return next(self.email_owners, None)
 
     def set_password_hash(self, account_id, value):
         if self.fail_set:
@@ -133,13 +133,14 @@ def make_login(
     dummy_hash="dummy-hash",
     use_werkzeug_rehash=False,
     recovery_identity=...,
-    email_identity=None,
+    email_owners=(),
 ):
     uow, repos = uow or Uow(), Accounts(account)
+    repos.email_owners = iter(email_owners)
     sessions, throttle = sessions or Sessions(), throttle or Throttle()
     if recovery_identity is ...:
         recovery_identity = SimpleNamespace(
-            verification_required=False, verified_email=None
+            verification_required=False, verified_at=None
         )
     verified = []
 
@@ -154,7 +155,6 @@ def make_login(
         accounts_factory=lambda _: repos,
         recovery_identities_factory=lambda _: SimpleNamespace(
             get_by_account_id=lambda _: recovery_identity,
-            get_by_verified_email=lambda _: email_identity,
         ),
         sessions_factory=lambda _: sessions,
         clock=lambda: NOW,
@@ -170,12 +170,9 @@ def make_login(
 
 def test_verified_email_shares_attempt_budget_and_rechecks_destination_under_lock():
     account = owner()
-    before = SimpleNamespace(account_id=account.id, verified_email="old@example.test")
-    after = SimpleNamespace(
-        verification_required=True, verified_email="new@example.test"
-    )
+    recovery = SimpleNamespace(verification_required=True, verified_at=NOW)
     service, work, repos, sessions, throttle, _ = make_login(
-        account=account, email_identity=before, recovery_identity=after
+        account=account, email_owners=(account, None), recovery_identity=recovery
     )
 
     with pytest.raises(AuthenticationError):

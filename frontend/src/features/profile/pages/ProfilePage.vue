@@ -237,8 +237,7 @@ function fieldError(field: string) {
             <label for="profile-email">Account email</label>
             <InputText
               id="profile-email"
-              :model-value="security.data.value?.account_email ?? ''"
-              :placeholder="security.isPending.value ? 'Loading email…' : 'Email unavailable'"
+              :model-value="profile.data.value.user.email"
               readonly
               aria-describedby="profile-email-help"
             />

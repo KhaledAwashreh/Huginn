@@ -98,7 +98,7 @@ class IdentityProvisioningService:
                 username
             ):
                 raise ConflictError("username is already in use")
-            if recovery_identities.get_by_email(email) is not None:
+            if users.get_by_email(email) is not None:
                 raise ConflictError("email is already in use")
             account = accounts.create(NewAccount(username, self._hash_password(secret)))
             user = users.create(

@@ -3,10 +3,6 @@
     "schemas": {
       "AccountSecurityResponse": {
         "properties": {
-          "account_email": {
-            "title": "Account Email",
-            "type": "string"
-          },
           "email_verification_required": {
             "title": "Email Verification Required",
             "type": "boolean"
@@ -14,22 +10,9 @@
           "email_verified": {
             "title": "Email Verified",
             "type": "boolean"
-          },
-          "pending_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pending Email"
           }
         },
         "required": [
-          "account_email",
-          "pending_email",
           "email_verification_required",
           "email_verified"
         ],

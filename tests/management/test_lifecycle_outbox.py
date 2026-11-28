@@ -15,6 +15,7 @@ from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 from huginn.management.persistence.repositories.lifecycle_mail_outbox import (
     PostgresLifecycleMailOutboxRepository,
 )
+from huginn.management.security.lifecycle_proofs import digest_lifecycle_destination
 from tests.postgres_harness import provisioned_postgres
 
 
@@ -35,19 +36,18 @@ def _enqueue(conn, now, *, expires_at=None, account_id=None):
     )
     conn.execute(
         "INSERT INTO operational.account_recovery_identity "
-        "(account_id,verification_required,pending_email) "
-        "VALUES (%s,true,%s) ON CONFLICT DO NOTHING",
-        (account_id, destination),
+        "(account_id,verification_required) VALUES (%s,true) ON CONFLICT DO NOTHING",
+        (account_id,),
     )
     conn.execute(
         "INSERT INTO operational.account_lifecycle_proofs "
-        "(id,account_id,token_digest,purpose,destination,expires_at,created_at) "
+        "(id,account_id,token_digest,purpose,destination_digest,expires_at,created_at) "
         "VALUES (%s,%s,%s,'verify_email',%s,%s,%s)",
         (
             proof_id,
             account_id,
             uuid4().hex * 2,
-            destination,
+            digest_lifecycle_destination(destination),
             expires_at or now + timedelta(days=1),
             now,
         ),

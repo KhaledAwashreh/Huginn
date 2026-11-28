@@ -1,5 +1,3 @@
-from uuid import uuid4
-
 from tests.management.test_matches_query_integration import _user
 
 
@@ -14,8 +12,8 @@ def seed_digest_subscriber(conn, tag):
         (business,),
     )
     conn.execute(
-        "INSERT INTO operational.account_recovery_identity(account_id,verification_required,verified_email,verified_at) VALUES (%s,true,%s,now())",
-        (account, f"{uuid4()}@example.test"),
+        "INSERT INTO operational.account_recovery_identity(account_id,verification_required,verified_at) VALUES (%s,true,now())",
+        (account,),
     )
     offering = conn.execute(
         "INSERT INTO operational.service_offerings(business_id,name,description) VALUES (%s,'Analytics','Reporting') RETURNING id",

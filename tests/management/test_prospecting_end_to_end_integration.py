@@ -70,11 +70,10 @@ def _subscribe(context):
     with psycopg.connect(context.database_url) as connection:
         connection.execute(
             "INSERT INTO operational.account_recovery_identity "
-            "(account_id,verification_required,verified_email,verified_at) "
-            "VALUES (%s,true,%s,%s)",
+            "(account_id,verification_required,verified_at) "
+            "VALUES (%s,true,%s)",
             (
                 context.account_id,
-                f"end-to-end-{context.suffix}@example.test",
                 context.current_time[0],
             ),
         )

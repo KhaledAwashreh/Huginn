@@ -122,8 +122,12 @@ class FakeUow:
 
 
 class FakeRepository:
-    def __init__(self, kind, *, fail=False):
+    def __init__(self, kind, *, fail=False, claimed_email=None):
+        self.claimed_email = claimed_email
         self.kind, self.fail, self.created = kind, fail, []
+
+    def get_by_email(self, email):
+        return object() if email == self.claimed_email else None
 
     def get_by_normalized_username(self, _):
         return None
@@ -156,16 +160,12 @@ class FakeRepository:
 
 
 class FakeRecoveryIdentityRepository:
-    def __init__(self, *, fail=False, claimed_email=None):
+    def __init__(self, *, fail=False):
         self.fail = fail
-        self.claimed_email = claimed_email
         self.created = []
 
-    def get_by_email(self, email):
-        return object() if email == self.claimed_email else None
-
-    def create(self, account_id, *, verification_required, pending_email=None):
-        self.created.append((account_id, verification_required, pending_email))
+    def create(self, account_id, *, verification_required):
+        self.created.append((account_id, verification_required))
         if self.fail:
             raise RuntimeError("injected recovery identity failure")
         return object()
@@ -235,7 +235,7 @@ def test_provisioning_recovery_identity_failure_rolls_back_every_identity_write(
     assert [len(repo.created) for repo in repos] == [1, 1, 1]
     assert len(recovery.created) == 1
     assert isinstance(recovery.created[0][0], UUID)
-    assert recovery.created[0][1:] == (False, None)
+    assert recovery.created[0][1:] == (False,)
 
 
 def test_provisioning_returns_all_ids_and_preserves_username_spelling():
@@ -259,7 +259,7 @@ def test_provisioning_returns_all_ids_and_preserves_username_spelling():
     )
     assert not hasattr(result, "password_hash")
     assert (uow.commits, uow.rollbacks) == (1, 0)
-    assert recovery.created == [(result.account_id, False, None)]
+    assert recovery.created == [(result.account_id, False)]
 
 
 def test_provisioning_rejects_a_claimed_address_before_writing():
@@ -267,7 +267,8 @@ def test_provisioning_rejects_a_claimed_address_before_writing():
 
     uow = FakeUow()
     repos = [FakeRepository(kind) for kind in ("account", "user", "profile")]
-    recovery = FakeRecoveryIdentityRepository(claimed_email="ada@example.test")
+    repos[1].claimed_email = "ada@example.test"
+    recovery = FakeRecoveryIdentityRepository()
     service = IdentityProvisioningService(
         lambda: uow,
         accounts_factory=lambda _: repos[0],
@@ -551,6 +552,7 @@ def test_cli_preserves_safe_database_failure_class_name(capsys):
         lambda: UnitOfWork(factory),
         accounts_factory=lambda _: None,
         recovery_identities_factory=lambda _: None,
+        proofs_factory=lambda _: None,
         sessions_factory=lambda _: None,
     )
     assert (

@@ -8,7 +8,7 @@ from uuid import UUID
 from huginn.management.domain.errors.lifecycle import LifecycleProofError
 from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 
-_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
+_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")
 
 
 def _require_aware(field_name: str, value: datetime) -> None:
@@ -26,7 +26,7 @@ class AccountLifecycleProof:
     account_id: UUID
     token_digest: str = field(repr=False)
     purpose: ProofPurpose
-    destination: str = field(repr=False)
+    destination_digest: str = field(repr=False)
     expires_at: datetime
     consumed_at: datetime | None
     superseded: bool
@@ -39,16 +39,14 @@ class AccountLifecycleProof:
             raise LifecycleProofError("invalid lifecycle field: account_id")
         if not isinstance(self.purpose, ProofPurpose):
             raise LifecycleProofError("invalid lifecycle field: purpose")
-        if not isinstance(self.token_digest, str) or not re.fullmatch(
-            r"[0-9a-f]{64}", self.token_digest
+        if not isinstance(self.token_digest, str) or not _DIGEST_PATTERN.fullmatch(
+            self.token_digest
         ):
             raise LifecycleProofError("invalid lifecycle field: token_digest")
-        if (
-            not isinstance(self.destination, str)
-            or not 3 <= len(self.destination) <= 254
-            or not _EMAIL_PATTERN.fullmatch(self.destination)
-        ):
-            raise LifecycleProofError("invalid lifecycle field: destination")
+        if not isinstance(
+            self.destination_digest, str
+        ) or not _DIGEST_PATTERN.fullmatch(self.destination_digest):
+            raise LifecycleProofError("invalid lifecycle field: destination_digest")
         if type(self.superseded) is not bool:
             raise LifecycleProofError("invalid lifecycle field: superseded")
         _require_aware("created_at", self.created_at)

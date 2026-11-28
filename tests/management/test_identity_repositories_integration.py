@@ -32,6 +32,9 @@ from huginn.management.persistence.database.client import (
 from huginn.management.persistence.database.unit_of_work import UnitOfWork
 from huginn.management.persistence.errors.database import DatabaseError
 from huginn.management.persistence.repositories.account import PostgresAccountRepository
+from huginn.management.persistence.repositories.account_lifecycle_proof import (
+    PostgresAccountLifecycleProofRepository,
+)
 from huginn.management.persistence.repositories.account_recovery_identity import (
     PostgresAccountRecoveryIdentityRepository,
 )
@@ -89,6 +92,7 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
     management_database_url,
 ):
     username = f"Login-race-{uuid4()}"
+    proof_id = uuid4()
     with psycopg.connect(management_database_url) as connection:
         account = PostgresAccountRepository(PsycopgDatabaseSession(connection)).create(
             NewAccount(username, "old-hash")
@@ -98,7 +102,12 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
         ).create(
             account.id,
             verification_required=False,
-            pending_email=f"{uuid4()}@example.test",
+        )
+        connection.execute(
+            "INSERT INTO operational.account_lifecycle_proofs "
+            "(id, account_id, token_digest, purpose, destination_digest, expires_at) "
+            "VALUES (%s, %s, %s, 'verify_email', %s, now() + interval '1 hour')",
+            (proof_id, account.id, proof_id.hex * 2, "a" * 64),
         )
 
     factory = ManagementConnectionFactory(management_database_url)
@@ -148,6 +157,9 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
         recovery_identities_factory=lambda uow: (
             PostgresAccountRecoveryIdentityRepository(uow.connection)
         ),
+        proofs_factory=lambda uow: PostgresAccountLifecycleProofRepository(
+            uow.connection
+        ),
         sessions_factory=lambda uow: PostgresSessionRepository(uow.connection),
     )
 
@@ -188,11 +200,10 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
                 "SELECT revoked_at FROM operational.sessions WHERE account_id = %s",
                 (account.id,),
             ).fetchone()
-            (pending_email,) = connection.execute(
-                "SELECT pending_email FROM operational.account_recovery_identity WHERE account_id = %s",
-                (account.id,),
-            ).fetchone()
-        assert pending_email is None
+            assert connection.execute(
+                "SELECT superseded FROM operational.account_lifecycle_proofs WHERE id = %s",
+                (proof_id,),
+            ).fetchone() == (True,)
         assert revoked is not None
     finally:
         allow_login_commit.set()
@@ -202,6 +213,10 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
         with psycopg.connect(management_database_url) as connection:
             connection.execute(
                 "DELETE FROM operational.sessions WHERE account_id = %s", (account.id,)
+            )
+            connection.execute(
+                "DELETE FROM operational.account_lifecycle_proofs WHERE id = %s",
+                (proof_id,),
             )
             connection.execute(
                 "DELETE FROM operational.account_recovery_identity WHERE account_id = %s",
@@ -457,11 +472,11 @@ def test_live_admin_cli_lifecycle_safe_output_and_session_revocation(
             ).fetchone()
         )
         recovery_state = connection.execute(
-            "SELECT verification_required, pending_email, verified_email, verified_at "
+            "SELECT verification_required, verified_at "
             "FROM operational.account_recovery_identity WHERE account_id = %s",
             (account_id,),
         ).fetchone()
-    assert recovery_state == (False, None, None, None)
+    assert recovery_state == (False, None)
     assert internal_username.startswith("account-") and internal_username not in output
     assert all(
         str(identifier) in output for identifier in (account_id, user_id, profile_id)

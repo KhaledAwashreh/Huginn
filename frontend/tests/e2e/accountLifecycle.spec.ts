@@ -125,7 +125,11 @@ test('real signup mail, explicit verification and recovery keep the verified des
   expect(contactChange.status()).toBe(409);
   const security = await page.request.get('/api/v1/me/account-security');
   expect(security.status()).toBe(200);
-  expect((await security.json()).account_email).toBe(email);
+  expect(await security.json()).toEqual({
+    email_verification_required: true,
+    email_verified: true,
+  });
+  expect(await (await page.request.get('/api/v1/me')).json()).toMatchObject({ email });
 
   const recoveryContext = await browser.newContext({ baseURL: BROWSER_ORIGIN });
   try {

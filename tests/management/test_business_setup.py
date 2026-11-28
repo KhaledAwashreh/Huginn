@@ -232,8 +232,12 @@ def test_setup_rejects_unverified_email_changes_and_preserves_delivery(
     principal, business = _owner(url)
     with psycopg.connect(url) as conn:
         conn.execute(
-            "INSERT INTO operational.account_recovery_identity(account_id,verification_required,verified_email,verified_at) VALUES (%s,false,%s,now())",
-            (principal.account_id, "verified-owner@example.test"),
+            "UPDATE operational.users SET email=%s WHERE account_id=%s",
+            ("verified-owner@example.test", principal.account_id),
+        )
+        conn.execute(
+            "INSERT INTO operational.account_recovery_identity(account_id,verification_required,verified_at) VALUES (%s,false,now())",
+            (principal.account_id,),
         )
         conn.execute(
             "INSERT INTO operational.weekly_digest_subscriptions(business_id,enabled,updated_at) VALUES (%s,true,now())",
@@ -253,11 +257,11 @@ def test_setup_rejects_unverified_email_changes_and_preserves_delivery(
             access.get_for_business(business).recipient == "verified-owner@example.test"
         )
         assert conn.execute(
-            "SELECT verified_email,pending_email FROM operational.account_recovery_identity WHERE account_id=%s",
+            "SELECT email FROM operational.users WHERE account_id=%s",
             (principal.account_id,),
-        ).fetchone() == ("verified-owner@example.test", None)
+        ).fetchone() == ("verified-owner@example.test",)
         conn.execute(
-            "UPDATE operational.account_recovery_identity SET verified_email=NULL,verified_at=NULL WHERE account_id=%s",
+            "UPDATE operational.account_recovery_identity SET verified_at=NULL WHERE account_id=%s",
             (principal.account_id,),
         )
         assert access.get_for_business(business) is None

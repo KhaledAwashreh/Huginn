@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from uuid import uuid4
 
 import psycopg
@@ -32,6 +33,43 @@ CREATE TABLE operational.users (
     id UUID PRIMARY KEY,
     account_id UUID NOT NULL UNIQUE REFERENCES operational.accounts(id),
     email TEXT NOT NULL
+);
+"""
+_LEGACY_LIFECYCLE = """
+CREATE UNIQUE INDEX users_email_lower_key ON operational.users (lower(btrim(email)));
+CREATE TABLE operational.account_recovery_identity (
+    account_id UUID PRIMARY KEY REFERENCES operational.accounts (id),
+    verification_required BOOLEAN NOT NULL,
+    pending_email TEXT,
+    verified_email TEXT,
+    verified_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((verified_email IS NULL) = (verified_at IS NULL)),
+    CHECK (NOT verification_required OR pending_email IS NOT NULL OR verified_email IS NOT NULL)
+);
+CREATE UNIQUE INDEX account_recovery_identity_email_lower_key
+    ON operational.account_recovery_identity (lower(btrim(pending_email)));
+CREATE UNIQUE INDEX account_recovery_identity_verified_email_lower_key
+    ON operational.account_recovery_identity (lower(btrim(verified_email)));
+CREATE FUNCTION operational.reserve_account_recovery_addresses()
+RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+CREATE TRIGGER account_recovery_identity_reserve_addresses
+    BEFORE INSERT OR UPDATE OF pending_email, verified_email ON operational.account_recovery_identity
+    FOR EACH ROW EXECUTE FUNCTION operational.reserve_account_recovery_addresses();
+CREATE TABLE operational.account_lifecycle_proofs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    account_id UUID NOT NULL REFERENCES operational.accounts (id),
+    token_digest TEXT NOT NULL UNIQUE CHECK (token_digest ~ '^[0-9a-f]{64}$'),
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+    destination TEXT NOT NULL CHECK (destination <> '' AND destination !~ '(^[[:space:]])|([[:space:]]$)'),
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    superseded BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (id, account_id, purpose),
+    CHECK (expires_at > created_at),
+    CHECK (consumed_at IS NULL OR consumed_at >= created_at)
 );
 """
 
@@ -100,10 +138,10 @@ def test_lifecycle_migration_preserves_legacy_identity_and_pending_signup():
         )
         assert (
             conn.execute(
-                "SELECT verification_required, pending_email, verified_email, "
+                "SELECT verification_required, "
                 "verified_at FROM operational.account_recovery_identity"
             ).fetchall()
-            == [(False, None, None, None)] * 2
+            == [(False, None)] * 2
         )
 
         conn.execute(
@@ -122,8 +160,8 @@ def test_lifecycle_migration_preserves_legacy_identity_and_pending_signup():
         )
         conn.execute(
             "INSERT INTO operational.account_recovery_identity "
-            "(account_id, verification_required, pending_email) VALUES (%s,true,%s)",
-            (pending_id, "public@example.com"),
+            "(account_id, verification_required) VALUES (%s,true)",
+            (pending_id,),
         )
         identity_before = conn.execute(
             "SELECT * FROM operational.account_recovery_identity ORDER BY account_id"
@@ -155,6 +193,150 @@ def test_lifecycle_upgrade_matches_fresh_columns_constraints_and_indexes():
         assert _shape(fresh) == fresh_shape
 
 
+def _legacy_account(conn, contact, *, verified=None, pending=None, required=False):
+    account_id = uuid4()
+    conn.execute(
+        "INSERT INTO operational.accounts (id,username,password_hash,status) "
+        "VALUES (%s,%s,'retained-hash','active')",
+        (account_id, str(account_id)),
+    )
+    conn.execute(
+        "INSERT INTO operational.users (id,account_id,email) VALUES (%s,%s,%s)",
+        (uuid4(), account_id, contact),
+    )
+    conn.execute(
+        "INSERT INTO operational.account_recovery_identity "
+        "(account_id,verification_required,pending_email,verified_email,verified_at) "
+        "VALUES (%s,%s,%s,%s,CASE WHEN %s::text IS NOT NULL THEN now() END)",
+        (account_id, required, pending, verified, verified),
+    )
+    return account_id
+
+
+def test_single_email_upgrade_preserves_verified_identity_and_matching_legacy_proofs():
+    with (
+        provisioned_postgres("huginn_email_cutover", apply_schema=False) as url,
+        psycopg.connect(url, autocommit=True) as conn,
+    ):
+        conn.execute(_LEGACY + _LEGACY_LIFECYCLE)
+        verified = _legacy_account(
+            conn, "second@example.test", verified="First@Example.test"
+        )
+        signup = _legacy_account(
+            conn, "first@example.test", pending="Second@Example.test", required=True
+        )
+        trusted = _legacy_account(
+            conn, "Trusted@Example.test", pending="old-request@example.test"
+        )
+
+        for account_id, purpose, destination in (
+            (verified, "reset_password", "First@Example.test"),
+            (signup, "verify_email", "Second@Example.test"),
+            (trusted, "verify_email", "old-request@example.test"),
+        ):
+            conn.execute(
+                "INSERT INTO operational.account_lifecycle_proofs "
+                "(account_id,token_digest,purpose,destination,expires_at) "
+                "VALUES (%s,%s,%s,%s,now()+interval '1 day')",
+                (
+                    account_id,
+                    sha256(account_id.bytes).hexdigest(),
+                    purpose,
+                    destination,
+                ),
+            )
+        before_accounts = conn.execute(
+            "SELECT * FROM operational.accounts ORDER BY id"
+        ).fetchall()
+        before_identity = conn.execute(
+            "SELECT account_id,verification_required,verified_at,created_at,updated_at "
+            "FROM operational.account_recovery_identity ORDER BY account_id"
+        ).fetchall()
+        before_proofs = conn.execute(
+            "SELECT id,account_id,token_digest,purpose,expires_at,consumed_at,created_at "
+            "FROM operational.account_lifecycle_proofs ORDER BY id"
+        ).fetchall()
+
+        conn.execute(_MIGRATION.read_text())
+        conn.execute(_MIGRATION.read_text())
+        assert dict(conn.execute("SELECT account_id,email FROM operational.users")) == {
+            verified: "first@example.test",
+            signup: "second@example.test",
+            trusted: "Trusted@Example.test",
+        }
+        assert (
+            conn.execute("SELECT * FROM operational.accounts ORDER BY id").fetchall()
+            == before_accounts
+        )
+        assert (
+            conn.execute(
+                "SELECT * FROM operational.account_recovery_identity ORDER BY account_id"
+            ).fetchall()
+            == before_identity
+        )
+        assert (
+            conn.execute(
+                "SELECT id,account_id,token_digest,purpose,expires_at,consumed_at,created_at "
+                "FROM operational.account_lifecycle_proofs ORDER BY id"
+            ).fetchall()
+            == before_proofs
+        )
+        assert {
+            account_id: (digest, superseded)
+            for account_id, digest, superseded in conn.execute(
+                "SELECT account_id,destination_digest,superseded "
+                "FROM operational.account_lifecycle_proofs"
+            )
+        } == {
+            verified: (sha256(b"first@example.test").hexdigest(), False),
+            signup: (sha256(b"second@example.test").hexdigest(), False),
+            trusted: (sha256(b"old-request@example.test").hexdigest(), True),
+        }
+        assert conn.execute(
+            "SELECT to_regprocedure('operational.reserve_account_recovery_addresses()'), "
+            "to_regclass('operational.account_recovery_identity_email_lower_key'), "
+            "to_regclass('operational.account_recovery_identity_verified_email_lower_key')"
+        ).fetchone() == (None, None, None)
+        columns, *_ = _shape(conn)
+        assert not {"pending_email", "verified_email", "destination"} & {
+            column[1] for column in columns
+        }
+
+
+def test_single_email_upgrade_refuses_a_verified_address_claimed_by_another_owner():
+    with (
+        provisioned_postgres(
+            "huginn_email_cutover_conflict", apply_schema=False
+        ) as url,
+        psycopg.connect(url, autocommit=True) as conn,
+    ):
+        conn.execute(_LEGACY + _LEGACY_LIFECYCLE)
+        _legacy_account(conn, "contact@example.test", verified="shared@example.test")
+        _legacy_account(conn, "Shared@Example.test")
+        before = conn.execute(
+            "SELECT u.id,u.account_id,u.email,r.verified_email,r.verified_at "
+            "FROM operational.users u JOIN operational.account_recovery_identity r "
+            "ON r.account_id=u.account_id ORDER BY u.id"
+        ).fetchall()
+        with pytest.raises(
+            psycopg.errors.RaiseException,
+            match="Resolve case-insensitive contact and recovery email ownership explicitly",
+        ):
+            conn.execute(_MIGRATION.read_text())
+        conn.execute("ROLLBACK")
+        assert (
+            conn.execute(
+                "SELECT u.id,u.account_id,u.email,r.verified_email,r.verified_at "
+                "FROM operational.users u JOIN operational.account_recovery_identity r "
+                "ON r.account_id=u.account_id ORDER BY u.id"
+            ).fetchall()
+            == before
+        )
+        assert conn.execute(
+            "SELECT to_regclass('operational.users_email_lower_key')"
+        ).fetchone()[0]
+
+
 def test_lifecycle_storage_enforces_binding_secret_scrubbing_and_claim_budget():
     with (
         provisioned_postgres("huginn_lifecycle_constraints") as url,
@@ -169,16 +351,16 @@ def test_lifecycle_storage_enforces_binding_secret_scrubbing_and_claim_budget():
             )
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute(
-                "INSERT INTO operational.account_recovery_identity "
-                "(account_id,verification_required,verified_email) "
-                "VALUES (%s,false,'unproven@example.com')",
-                (account_id,),
+                "INSERT INTO operational.account_lifecycle_proofs "
+                "(id,account_id,token_digest,purpose,destination_digest,expires_at) "
+                "VALUES (%s,%s,%s,'verify_email','target@example.com',now()+interval '1 day')",
+                (proof_id, account_id, "a" * 64),
             )
         conn.execute(
             "INSERT INTO operational.account_lifecycle_proofs "
-            "(id,account_id,token_digest,purpose,destination,expires_at) "
-            "VALUES (%s,%s,%s,'verify_email','target@example.com',now()+interval '1 day')",
-            (proof_id, account_id, "a" * 64),
+            "(id,account_id,token_digest,purpose,destination_digest,expires_at) "
+            "VALUES (%s,%s,%s,'verify_email',%s,now()+interval '1 day')",
+            (proof_id, account_id, "a" * 64, sha256(b"target@example.com").hexdigest()),
         )
         insert_mail = (
             "INSERT INTO operational.lifecycle_mail_outbox "

@@ -34,7 +34,7 @@ async function verify(): Promise<void> {
   } catch (error) {
     if (proof.token.value !== submittedToken) return;
     if (error instanceof ApiError && error.status === 422) {
-      message.value = 'This link is invalid or expired. Request a new verification link.';
+      message.value = 'This link is invalid or expired.';
       proof.clearProof();
     } else
       message.value =
@@ -100,7 +100,10 @@ async function resend(): Promise<void> {
             @click="verify"
         /></template>
         <template v-else
-          ><p>Open the link from your email to verify your address, or request a new link below.</p>
+          ><p>
+            Open the link from your email, or request a new one below. For an email change, request
+            a new link in Account security.
+          </p>
           <form class="form-stack" novalidate @submit.prevent="resend">
             <div class="field-group">
               <label for="resend-email">Email</label>

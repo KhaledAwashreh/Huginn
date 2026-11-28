@@ -28,6 +28,7 @@ from huginn.management.persistence.repositories.account_recovery_identity import
 from huginn.management.persistence.repositories.lifecycle_mail_outbox import (
     PostgresLifecycleMailOutboxRepository,
 )
+from huginn.management.persistence.repositories.user import PostgresUserRepository
 from huginn.management.security.encrypted_proof_cipher import EncryptedProofCipher
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def _build_service(
             uow.connection
         ),
         accounts_factory=lambda uow: PostgresAccountRepository(uow.connection),
+        users_factory=lambda uow: PostgresUserRepository(uow.connection),
         recovery_identities_factory=lambda uow: (
             PostgresAccountRecoveryIdentityRepository(uow.connection)
         ),

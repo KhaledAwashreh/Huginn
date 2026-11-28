@@ -19,34 +19,21 @@ CREATE UNIQUE INDEX accounts_username_lower_key
 CREATE TABLE operational.account_recovery_identity (
     account_id UUID PRIMARY KEY REFERENCES operational.accounts (id),
     verification_required BOOLEAN NOT NULL,
-    pending_email TEXT CHECK (pending_email <> '' AND pending_email !~ '(^[[:space:]])|([[:space:]]$)'),
-    verified_email TEXT CHECK (verified_email <> '' AND verified_email !~ '(^[[:space:]])|([[:space:]]$)'),
     verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK ((verified_email IS NULL) = (verified_at IS NULL)),
-    CONSTRAINT account_recovery_identity_distinct_emails_check
-        CHECK (lower(btrim(pending_email)) <> lower(btrim(verified_email))),
-    CONSTRAINT account_recovery_identity_required_address_check
-        CHECK (NOT verification_required OR pending_email IS NOT NULL OR verified_email IS NOT NULL)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE UNIQUE INDEX account_recovery_identity_email_lower_key
-    ON operational.account_recovery_identity (lower(btrim(pending_email)));
-
-CREATE UNIQUE INDEX account_recovery_identity_verified_email_lower_key
-    ON operational.account_recovery_identity (lower(btrim(verified_email)));
 
 CREATE TABLE operational.account_lifecycle_proofs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     account_id UUID NOT NULL REFERENCES operational.accounts (id),
     token_digest TEXT NOT NULL UNIQUE CHECK (token_digest ~ '^[0-9a-f]{64}$'),
     purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
-    destination TEXT NOT NULL CHECK (destination <> '' AND destination !~ '(^[[:space:]])|([[:space:]]$)'),
     expires_at TIMESTAMPTZ NOT NULL,
     consumed_at TIMESTAMPTZ,
     superseded BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    destination_digest TEXT NOT NULL CHECK (destination_digest ~ '^[0-9a-f]{64}$'),
     UNIQUE (id, account_id, purpose),
     CHECK (expires_at > created_at),
     CHECK (consumed_at IS NULL OR consumed_at >= created_at)
@@ -123,46 +110,6 @@ CREATE TABLE operational.users (
 );
 
 CREATE UNIQUE INDEX users_email_lower_key ON operational.users (lower(btrim(email)));
-
-CREATE OR REPLACE FUNCTION operational.reserve_account_recovery_addresses()
-RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    claimed_email TEXT;
-BEGIN
-    FOR claimed_email IN
-        SELECT DISTINCT lower(btrim(address))
-        FROM unnest(ARRAY[NEW.pending_email, NEW.verified_email]) AS addresses(address)
-        WHERE address IS NOT NULL
-        ORDER BY 1
-    LOOP
-        -- Promoting an existing pending address retains its reservation.
-        IF TG_OP = 'UPDATE' AND (
-            claimed_email = lower(btrim(OLD.pending_email))
-            OR claimed_email = lower(btrim(OLD.verified_email))
-        ) THEN
-            CONTINUE;
-        END IF;
-        PERFORM pg_advisory_xact_lock(hashtextextended(claimed_email, 14931));
-        IF EXISTS (
-            SELECT 1 FROM operational.account_recovery_identity r
-            WHERE r.account_id <> NEW.account_id
-              AND (lower(btrim(r.pending_email)) = claimed_email
-                   OR lower(btrim(r.verified_email)) = claimed_email)
-        ) OR EXISTS (
-            SELECT 1 FROM operational.users u
-            WHERE u.account_id <> NEW.account_id AND lower(btrim(u.email)) = claimed_email
-        ) THEN
-            RAISE unique_violation USING
-                MESSAGE = 'Account email is already in use',
-                CONSTRAINT = 'account_recovery_identity_email_lower_key';
-        END IF;
-    END LOOP;
-    RETURN NEW;
-END $$;
-
-CREATE OR REPLACE TRIGGER account_recovery_identity_reserve_addresses
-    BEFORE INSERT OR UPDATE OF pending_email, verified_email ON operational.account_recovery_identity
-    FOR EACH ROW EXECUTE FUNCTION operational.reserve_account_recovery_addresses();
 
 CREATE TABLE operational.businesses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

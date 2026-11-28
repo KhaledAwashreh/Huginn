@@ -14,7 +14,7 @@ from huginn.management.application.responses.enroll_recovery_email_response impo
     EnrollRecoveryEmailResponse,
 )
 from huginn.management.application.services.signup_service import _LifecycleOperations
-from huginn.management.domain.errors.errors import ConflictError, ValidationDomainError
+from huginn.management.domain.errors.errors import ValidationDomainError
 from huginn.management.domain.services.identity_validation import normalized_email
 from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 from huginn.management.security.passwords import Password, verify_password
@@ -28,6 +28,8 @@ class EnrollRecoveryEmailService(_LifecycleOperations):
             normalized_email(request.email) if request.email is not None else None
         )
         if replacement is not None:
+            if len(replacement.encode("utf-8")) > 254:
+                raise ValidationDomainError("invalid identity field: email")
             self._admit(request.client_ip, email=replacement)
         with self._uow_factory() as uow:
             account, user = self._owner(uow, request.principal)
@@ -41,23 +43,21 @@ class EnrollRecoveryEmailService(_LifecycleOperations):
                     ) from exc
                 if not verify_password(current, account.password_hash):
                     raise ValidationDomainError("Current password is incorrect")
-                if replacement == identity.verified_email:
+                if replacement == user.email.strip().lower():
                     raise LifecycleConflictError("Enter a different email address")
-            elif identity.verified_email is not None or identity.verification_required:
+                if self._users_factory(uow).get_by_email(replacement) is not None:
+                    raise LifecycleConflictError("That email address cannot be used")
+            elif identity.verified_at is not None or identity.verification_required:
                 raise LifecycleConflictError("Recovery email enrollment is unavailable")
             destination = replacement or normalized_email(user.email)
-            if self._queue(uow, account, ProofPurpose.VERIFY_EMAIL, destination):
-                try:
-                    pending = self._recovery_factory(uow).set_pending_email(
-                        account.id, destination
-                    )
-                except ConflictError as exc:
-                    raise LifecycleConflictError(
-                        "That email address cannot be used"
-                    ) from exc
-                if pending is None:
-                    raise LifecycleConflictError("That email address cannot be used")
-            elif replacement is not None:
+            queued = self._queue(
+                uow,
+                account,
+                ProofPurpose.VERIFY_EMAIL,
+                destination,
+                replacement=replacement is not None,
+            )
+            if not queued and replacement is not None:
                 raise LifecycleRateLimitError(
                     "Wait before requesting another verification link",
                     MAIL_COOLDOWN_SECONDS,

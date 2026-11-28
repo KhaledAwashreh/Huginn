@@ -18,25 +18,18 @@ class VerifyEmailService(_LifecycleOperations):
     def execute(self, request: VerifyEmailRequest) -> VerifyEmailResponse:
         self._admit(request.client_ip)
         with self._uow_factory() as uow:
-            account, proof = self._proof(uow, request.token, ProofPurpose.VERIFY_EMAIL)
+            account, user, proof, destination = self._proof(
+                uow, request.token, ProofPurpose.VERIFY_EMAIL
+            )
             now = self._now()
             proofs = self._proofs_factory(uow)
             if not proofs.consume(proof.id, now):
                 raise LifecycleProofError("This link is invalid or expired")
-            identity = self._recovery_factory(uow).verify_email(
-                account.id, proof.destination, now
-            )
-            if identity is None or identity.verified_email is None:
-                raise LifecycleProofError("This link is invalid or expired")
-            users = self._users_factory(uow)
-            user = users.get_by_account_id(account.id)
-            if user is not None and user.email != identity.verified_email:
+            if user.email != destination:
                 try:
-                    updated = users.update(
+                    updated = self._users_factory(uow).update(
                         user.id,
-                        UserChanges(
-                            {"email": identity.verified_email}, frozenset({"email"})
-                        ),
+                        UserChanges({"email": destination}, frozenset({"email"})),
                     )
                 except ConflictError as exc:
                     raise LifecycleProofError(
@@ -46,6 +39,8 @@ class VerifyEmailService(_LifecycleOperations):
                     raise LifecycleIntegrityError(
                         "Account security data is unavailable"
                     )
+            if self._recovery_factory(uow).mark_verified(account.id, now) is None:
+                raise LifecycleIntegrityError("Account security data is unavailable")
             proofs.supersede_for_account(account.id, ProofPurpose.RESET_PASSWORD)
             uow.commit()
         return VerifyEmailResponse()

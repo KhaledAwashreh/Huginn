@@ -9,7 +9,6 @@ from huginn.management.application.read_models.account_email_candidate import (
     AccountEmailCandidate,
 )
 from huginn.management.application.services.account_email_preflight import (
-    BLOCKING_ISSUES,
     find_account_email_issues,
 )
 from huginn.management.persistence.errors.database import DatabaseError
@@ -42,33 +41,25 @@ def main(
 
     issues = find_account_email_issues(candidates)
     findings: list[dict[str, object]] = []
-    blocked_accounts = 0
     for candidate in candidates:
         finding_issues = issues.get(candidate.account_id)
         if finding_issues is None:
             continue
-        blocked = not BLOCKING_ISSUES.isdisjoint(finding_issues)
-        blocked_accounts += int(blocked)
         finding: dict[str, object] = {
             "account_id": str(candidate.account_id),
-            "blocking": blocked,
+            "blocking": True,
             "issues": finding_issues,
         }
         if args.include_addresses:
-            finding["addresses"] = {
-                "candidate": candidate.sign_in_email,
-                "contact": candidate.contact_email,
-                "pending": candidate.pending_email,
-                "verified": candidate.verified_email,
-            }
+            finding["email"] = candidate.email
         findings.append(finding)
     print(
         json.dumps(
             {
                 "accounts_checked": len(candidates),
-                "blocked_accounts": blocked_accounts,
+                "blocked_accounts": len(findings),
                 "findings": findings,
             }
         )
     )
-    return 2 if blocked_accounts else 0
+    return 2 if findings else 0

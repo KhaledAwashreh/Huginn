@@ -3,7 +3,7 @@ import { routerKey, type HistoryState, type Router } from 'vue-router';
 
 export type ProofFragmentStatus = 'valid' | 'missing' | 'invalid' | 'cleared';
 
-const PROOF_PATTERN = /^[A-Za-z0-9_-]{1,1024}$/;
+const PROOF_PATTERN = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/;
 const ROUTER_HISTORY_FIELDS = ['back', 'current', 'forward'] as const;
 
 export function useProofFragment(): {
@@ -28,6 +28,7 @@ export function useProofFragment(): {
         keys[0] === 'token' &&
         values.length === 1 &&
         candidate !== undefined &&
+        candidate.length <= 1024 &&
         PROOF_PATTERN.test(candidate)
       ) {
         token.value = candidate;

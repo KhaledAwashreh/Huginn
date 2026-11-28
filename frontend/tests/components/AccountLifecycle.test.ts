@@ -359,13 +359,10 @@ it('initial enrollment has no replacement address control and sends empty JSON w
             expires_at: '2030-01-01T00:00:00Z',
           })
         : url.endsWith('/account-security')
-          ? Response.json({
-              account_email: 'ada@example.test',
-              pending_email: null,
-              email_verification_required: false,
-              email_verified: false,
-            })
-          : Response.json({ message: 'Check your email for next steps' }, { status: 202 }),
+          ? Response.json({ email_verification_required: false, email_verified: false })
+          : url.endsWith('/me')
+            ? Response.json({ email: 'ada@example.test' })
+            : Response.json({ message: 'Check your email for next steps' }, { status: 202 }),
     ),
   );
   vi.stubGlobal('fetch', fetch);
@@ -385,8 +382,7 @@ it('initial enrollment has no replacement address control and sends empty JSON w
   expect(new Headers(options?.headers).get('X-CSRF-Token')).toBe('csrf-proof');
 });
 
-it('requests an email change without replacing the displayed address before verification', async () => {
-  let pendingEmail: string | null = null;
+it('requests and resends an email change without showing the replacement address', async () => {
   const fetch = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(
     async (url, options) => {
       if (url.endsWith('/sessions/current'))
@@ -398,16 +394,14 @@ it('requests an email change without replacing the displayed address before veri
         });
       if (url.endsWith('/account-security'))
         return Response.json({
-          account_email: 'current@example.test',
-          pending_email: pendingEmail,
           email_verification_required: true,
           email_verified: true,
         });
+      if (url.endsWith('/me')) return Response.json({ email: 'current@example.test' });
       expect(JSON.parse(options?.body as string)).toEqual({
         email: 'replacement@example.test',
         current_password: 'Current!12345',
       });
-      pendingEmail = 'replacement@example.test';
       return Response.json({ message: 'Check your email for next steps' }, { status: 202 });
     },
   );
@@ -415,15 +409,22 @@ it('requests an email change without replacing the displayed address before veri
   await useSession().bootstrap();
   const wrapper = await render(RecoveryEmailEnrollment, '/');
   await flushPromises();
-  await wrapper.get('button[aria-label="Change email"]').trigger('click');
-  await wrapper.get('#new-account-email').setValue('replacement@example.test');
-  await wrapper.get('#email-current-password').setValue('Current!12345');
-  await wrapper.get('form').trigger('submit');
-  await flushPromises();
-  expect(wrapper.text()).toContain('current@example.test');
-  expect(wrapper.text()).toContain('Waiting for verification at replacement@example.test');
-  expect(wrapper.get('[role="status"]').text()).toContain('Verification requested');
-  expect(wrapper.find('#email-current-password').exists()).toBe(false);
+  for (let count = 1; count <= 2; count++) {
+    await wrapper.get('button[aria-label="Change email"]').trigger('click');
+    expect((wrapper.get('#new-account-email').element as HTMLInputElement).value).toBe('');
+    await wrapper.get('#new-account-email').setValue('replacement@example.test');
+    await wrapper.get('#email-current-password').setValue('Current!12345');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('current@example.test');
+    expect(wrapper.text()).not.toContain('replacement@example.test');
+    expect(wrapper.get('[role="status"]').text()).toContain('Verification requested');
+    expect(wrapper.find('#email-current-password').exists()).toBe(false);
+    expect(
+      fetch.mock.calls.filter(([url]) => url.endsWith('/recovery-email-verifications')),
+    ).toHaveLength(count);
+  }
 });
 
 it('missing proofs require reopening a mail link without issuing a request', async () => {
@@ -478,12 +479,12 @@ it.each([
                 csrf_token: 'csrf-proof',
                 expires_at: '2030-01-01T00:00:00Z',
               })
-            : Response.json({
-                account_email: email ?? 'ada@example.test',
-                pending_email: null,
-                email_verification_required: required,
-                email_verified: verified,
-              }),
+            : url.endsWith('/me')
+              ? Response.json({ email: email ?? 'ada@example.test' })
+              : Response.json({
+                  email_verification_required: required,
+                  email_verified: verified,
+                }),
         ),
       ),
     );

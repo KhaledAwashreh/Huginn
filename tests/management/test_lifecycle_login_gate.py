@@ -16,9 +16,7 @@ from tests.management.test_authentication_services import (
 def test_pending_public_account_cannot_issue_session_even_with_correct_password():
     service, uow, _, sessions, _, _ = make_login(
         account=owner(),
-        recovery_identity=SimpleNamespace(
-            verification_required=True, verified_email=None
-        ),
+        recovery_identity=SimpleNamespace(verification_required=True, verified_at=None),
     )
     with pytest.raises(AuthenticationError, match=GENERIC_FAILURE):
         service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
@@ -38,7 +36,6 @@ def test_verified_public_account_can_log_in():
         account=owner(),
         recovery_identity=SimpleNamespace(
             verification_required=True,
-            verified_email="verified@example.test",
             verified_at=datetime.now(UTC),
         ),
     )

@@ -41,13 +41,16 @@ from huginn.management.persistence.repositories.account_recovery_identity import
 from huginn.management.persistence.repositories.lifecycle_mail_outbox import (
     PostgresLifecycleMailOutboxRepository,
 )
+from huginn.management.persistence.repositories.user import PostgresUserRepository
 from huginn.management.presentation.cli.lifecycle_mail_worker import (
     _build_service,
     main,
 )
 from huginn.management.security.encrypted_proof_cipher import EncryptedProofCipher
 from huginn.management.security.lifecycle_proofs import (
+    digest_lifecycle_destination,
     digest_lifecycle_proof,
+    encode_lifecycle_replacement,
     generate_lifecycle_proof,
 )
 from tests.postgres_harness import provisioned_postgres
@@ -69,39 +72,44 @@ class _Sender:
         self.messages.append(message)
 
 
-def _setup(url, *, purpose="verify_email", attempts=0, payload=None):
+def _setup(url, *, purpose="verify_email", replacement=False, attempts=0, payload=None):
     now = datetime.now(UTC)
     account_id, proof_id, mail_id = uuid4(), uuid4(), uuid4()
     cipher = EncryptedProofCipher(Fernet.generate_key())
-    message = LifecycleMailMessage(
-        "private-recipient@example.com", purpose, generate_lifecycle_proof()
-    )
+    recipient = "private-recipient@example.com"
+    token = generate_lifecycle_proof()
+    if replacement:
+        token = encode_lifecycle_replacement(token, recipient)
+    message = LifecycleMailMessage(recipient, purpose, token)
     with psycopg.connect(url) as conn:
         conn.execute(
             "INSERT INTO operational.accounts(id,username,password_hash) VALUES (%s,%s,'hash')",
             (account_id, str(account_id)),
         )
         conn.execute(
+            "INSERT INTO operational.users "
+            "(account_id,first_name,last_name,email,phone_number,country_of_residence) "
+            "VALUES (%s,'Ada','Lovelace',%s,'+12025550123','US')",
+            (account_id, "current@example.com" if replacement else recipient),
+        )
+        conn.execute(
             "INSERT INTO operational.account_recovery_identity "
-            "(account_id,verification_required,pending_email,verified_email,verified_at) "
-            "VALUES (%s,true,%s,%s,%s)",
+            "(account_id,verification_required,verified_at) VALUES (%s,true,%s)",
             (
                 account_id,
-                message.recipient if purpose == "verify_email" else None,
-                message.recipient if purpose == "reset_password" else None,
-                now if purpose == "reset_password" else None,
+                now if purpose == "reset_password" or replacement else None,
             ),
         )
         conn.execute(
             "INSERT INTO operational.account_lifecycle_proofs "
-            "(id,account_id,token_digest,purpose,destination,expires_at,created_at) "
+            "(id,account_id,token_digest,purpose,destination_digest,expires_at,created_at) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s)",
             (
                 proof_id,
                 account_id,
                 digest_lifecycle_proof(message.token),
                 purpose,
-                message.recipient,
+                digest_lifecycle_destination(message.recipient),
                 now + timedelta(days=1),
                 now,
             ),
@@ -145,6 +153,7 @@ def _service(url, cipher, sender, *, clock=None, tracker=None):
             uow.connection
         ),
         accounts_factory=lambda uow: PostgresAccountRepository(uow.connection),
+        users_factory=lambda uow: PostgresUserRepository(uow.connection),
         recovery_identities_factory=lambda uow: (
             PostgresAccountRecoveryIdentityRepository(uow.connection)
         ),
@@ -163,12 +172,17 @@ def _row(url, mail_id):
         ).fetchone()
 
 
-@pytest.mark.parametrize("purpose", ["verify_email", "reset_password"])
+@pytest.mark.parametrize(
+    ("purpose", "replacement"),
+    [("verify_email", False), ("verify_email", True), ("reset_password", False)],
+)
 def test_smtp_sees_committed_claim_outside_all_uow_contexts(
-    worker_database_url, purpose
+    worker_database_url, purpose, replacement
 ):
     url = worker_database_url
-    _, _, _, mail_id, expected, cipher = _setup(url, purpose=purpose)
+    _, _, _, mail_id, expected, cipher = _setup(
+        url, purpose=purpose, replacement=replacement
+    )
     tracker = {"active": 0}
 
     def send(message):
@@ -211,7 +225,7 @@ def test_known_obsolete_messages_are_suppressed_and_scrubbed(
             )
         else:
             conn.execute(
-                "UPDATE operational.account_recovery_identity SET pending_email='other@example.com' WHERE account_id=%s",
+                "UPDATE operational.users SET email='other@example.com' WHERE account_id=%s",
                 (account_id,),
             )
     sender = _Sender(lambda message: pytest.fail("obsolete mail was sent"))
