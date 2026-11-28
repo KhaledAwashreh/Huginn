@@ -161,13 +161,14 @@ def test_live_session_promotion_demotion_and_durable_api_receipt(
     config = ManagementConfig(integration_database_url, environment="test")
     administration = create_account_administration_services(config)
     username = f"pipeline-admin-{uuid4()}"
+    email = f"{uuid4()}@example.test"
     password = "pipeline-test-correct-horse-battery"
     identity = administration.provisioning.provision(
         ProvisionIdentity(
             username,
             "Admin",
             "Test",
-            f"{uuid4()}@example.test",
+            email,
             "+12025550123",
             "US",
             "UTC",
@@ -178,14 +179,14 @@ def test_live_session_promotion_demotion_and_durable_api_receipt(
     try:
         client = TestClient(create_app(config))
         login = client.post(
-            "/api/v1/sessions", json={"username": username, "password": password}
+            "/api/v1/sessions", json={"email": email, "password": password}
         )
         assert login.status_code == 200
         csrf = {"X-CSRF-Token": login.json()["csrf_token"]}
         assert client.get("/api/v1/sessions/current").json()["role"] == "user"
         assert client.get(prefix).status_code == 403
         administration.role_assignment.execute(
-            AssignAccountRoleRequest(username, AccountRole("admin"))
+            AssignAccountRoleRequest(identity.account_id, AccountRole("admin"))
         )
         assert client.get("/api/v1/sessions/current").json()["role"] == "admin"
         request = {"request_id": str(uuid4())}
@@ -203,7 +204,7 @@ def test_live_session_promotion_demotion_and_durable_api_receipt(
             == "tracked"
         )
         administration.role_assignment.execute(
-            AssignAccountRoleRequest(username, AccountRole("user"))
+            AssignAccountRoleRequest(identity.account_id, AccountRole("user"))
         )
         assert client.get(prefix).status_code == 403
         assert client.get("/api/v1/sessions/current").json()["role"] == "user"

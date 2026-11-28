@@ -24,7 +24,7 @@ class PostgresAccountLifecycleProofRepository(
     """Persist digest-only proofs on the caller's transaction."""
 
     _columns = (
-        "id, account_id, token_digest, purpose, destination, expires_at, "
+        "id, account_id, token_digest, purpose, destination_digest, expires_at, "
         "consumed_at, superseded, created_at"
     )
     _row_fields = (
@@ -32,7 +32,7 @@ class PostgresAccountLifecycleProofRepository(
         "account_id",
         "token_digest",
         "purpose",
-        "destination",
+        "destination_digest",
         "expires_at",
         "consumed_at",
         "superseded",
@@ -49,7 +49,7 @@ class PostgresAccountLifecycleProofRepository(
             persisted.account_id,
             persisted.token_digest,
             ProofPurpose(persisted.purpose),
-            persisted.destination,
+            persisted.destination_digest,
             persisted.expires_at,
             persisted.consumed_at,
             persisted.superseded,
@@ -72,6 +72,17 @@ class PostgresAccountLifecycleProofRepository(
         )
         return self._map(row) if row else None
 
+    def get_active_for_account(
+        self, account_id: UUID, purpose: ProofPurpose, now: datetime
+    ) -> AccountLifecycleProof | None:
+        row = self._one(
+            f"SELECT {self._columns} FROM operational.account_lifecycle_proofs "
+            "WHERE account_id = %s AND purpose = %s AND consumed_at IS NULL "
+            "AND superseded = false AND expires_at > GREATEST(%s, clock_timestamp())",
+            (account_id, purpose.value, now),
+        )
+        return self._map(row) if row else None
+
     def replace(self, proof: AccountLifecycleProof) -> AccountLifecycleProof:
         try:
             self._one(
@@ -82,7 +93,7 @@ class PostgresAccountLifecycleProofRepository(
             )
             row = self._write(
                 "INSERT INTO operational.account_lifecycle_proofs "
-                "(id, account_id, token_digest, purpose, destination, expires_at, "
+                "(id, account_id, token_digest, purpose, destination_digest, expires_at, "
                 "consumed_at, superseded, created_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 f"RETURNING {self._columns}",
@@ -91,7 +102,7 @@ class PostgresAccountLifecycleProofRepository(
                     proof.account_id,
                     proof.token_digest,
                     proof.purpose.value,
-                    proof.destination,
+                    proof.destination_digest,
                     proof.expires_at,
                     proof.consumed_at,
                     proof.superseded,

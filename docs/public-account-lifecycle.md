@@ -1,11 +1,10 @@
 # Public account lifecycle
 
-Public signup requires email verification before login. Username identifies
-login; email identifies verification resend and password recovery. Contact
-email and pending-or-verified recovery destinations are each unique across
-accounts, ignoring case and surrounding whitespace. The verified recovery address is separate from
-editable profile contact email. Changing contact email never redirects
-recovery, and this release offers no verified-address replacement.
+Public signup requires email verification before sign-in. The account uses one
+email for sign-in, password recovery and eligible weekly digests. The address
+is unique across accounts, ignoring case and surrounding whitespace. Account
+security can request a replacement email. The current address remains active
+until the recipient confirms the replacement.
 
 Signup offers a country dropdown and derives the phone calling prefix from
 that choice. Enter the national number; spaces and hyphens are normalized.
@@ -15,22 +14,19 @@ passwords remain usable for login.
 
 ## Deployment
 
-1. Apply the additive migration before deploying lifecycle account writers:
+1. Apply the account lifecycle migration before deploying lifecycle account writers:
 
    ```bash
    rtk proxy psql "$HUGINN_MANAGEMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema/operational-account-lifecycle.sql
    ```
 
-   The migration owns its transaction. It preserves accounts, passwords and
-   active/disabled state, and backfills trusted recovery identities without
-   assuming contact addresses are verified. If normalized duplicate contact
-   or recovery addresses exist, the migration aborts transactionally with
-   operator guidance. Resolve their ownership through an explicit operator
-   decision before retrying. It never merges or deletes accounts, rewrites
-   addresses or silently verifies them. Reapplication preserves pending
-   public accounts and verified destinations. Fresh databases receive the
-   same tables from `operational.sql`; follow [schema instructions](../db/schema/README.md)
-   for a new dedicated database. Never reset a shared database.
+   The migration preserves accounts, passwords and active/disabled state.
+   It consolidates legacy addresses into `operational.users.email`, favoring
+   a verified address or the address awaiting required signup verification.
+   Trusted accounts keep their current contact address and verification state.
+   If two accounts resolve to the same address, the entire transaction aborts.
+   Existing proofs for the retained address stay valid until their usual expiry.
+   Fresh databases receive the same schema from `operational.sql`.
 
 2. Configure the management API and the separate mail worker with the same
    database, authenticated-encryption key and trusted web origin. Generate a
@@ -77,7 +73,7 @@ passwords remain usable for login.
 
 ## Delivery and recovery
 
-Signup commits Account, User, empty Profile, pending recovery identity, proof
+Signup commits Account, User, empty Profile, verification state, proof
 and encrypted delivery intent together. It issues no session. Duplicate signup,
 resend and forgot-password receipts never claim that mail was sent or reveal
 account eligibility. Verification and reset links use fragments; opening a
@@ -85,12 +81,12 @@ page does not consume a proof. Click Verify email or Save password explicitly.
 The browser clears the fragment and keeps proof material only in page memory.
 Reopening the original mail link is necessary after reload.
 
-Existing trusted accounts retain login after migration. An authenticated trusted
-owner without a verified destination can use Account security to verify their
-current contact-email snapshot. A verified destination cannot be replaced in
-this release. Missing recovery-identity rows are integrity failures, never an
-implicit verification bypass. Owner provisioning creates the trusted row in
-the same transaction as the account.
+Existing trusted accounts retain sign-in after migration. In Account security,
+they can verify their current email or request a replacement. Pending
+replacements travel in the verification link and delivery uses the encrypted
+outbox. The proof stores a fingerprint of the email. Owner provisioning creates
+the verification state in the same transaction as the account. A missing
+verification state is treated as an integrity error.
 
 Reset changes the password, revokes every session and invalidates outstanding
 reset proofs atomically. The browser clears its session and requires explicit
@@ -153,8 +149,7 @@ Use foundation's pinned Node 24/npm 12.2.0 and installed Playwright Chromium
 for frontend commands. Browser tests require Docker and free loopback ports
 8000, 4173 and 8025. See [web UI foundation](web-ui-foundation.md) for prerequisites.
 
-Rollback stops public lifecycle traffic and the mail worker while retaining
-the additive tables. Keep the verification gate for public accounts or disable
-their login operationally. An older login server without that gate would admit
-unverified public accounts. Do not drop recovery/proof/outbox tables or reset
-account data as a rollback shortcut.
+Stop public lifecycle traffic and the mail worker before rolling back a
+deployment. The single-email schema requires a compatible server and worker.
+Keep the verification sign-in gate for public accounts when selecting a
+rollback build.

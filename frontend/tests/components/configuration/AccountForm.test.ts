@@ -17,20 +17,6 @@ vi.mock('../../../src/features/configuration/account/composables/useAccount', ()
     save: { mutateAsync: state.save, isPending: { value: false } },
   }),
 }));
-vi.mock('../../../src/features/account-lifecycle/composables/useAccountSecurity', () => ({
-  useAccountSecurity: () => ({
-    data: {
-      value: {
-        username: 'ada',
-        email_verification_required: false,
-        email_verified: true,
-        recovery_email: 'recovery@example.com',
-      },
-    },
-    isPending: { value: false },
-    isError: { value: false },
-  }),
-}));
 vi.mock('../../../src/features/session/composables/useSession', () => ({
   useSession: () => ({ clear: vi.fn(), isAuthenticated: { value: true } }),
 }));

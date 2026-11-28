@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import psycopg
@@ -19,6 +21,7 @@ from huginn.management.persistence.repositories.account_lifecycle_proof import (
 from huginn.management.persistence.repositories.account_recovery_identity import (
     PostgresAccountRecoveryIdentityRepository,
 )
+from tests.postgres_harness import provisioned_postgres
 
 
 def _create_account(connection: psycopg.Connection) -> UUID:
@@ -28,56 +31,69 @@ def _create_account(connection: psycopg.Connection) -> UUID:
     return account.id
 
 
-def test_live_recovery_identity_repository_enrolls_and_verifies(
-    management_database_url,
-):
-    with psycopg.connect(management_database_url) as connection:
+def test_live_recovery_identity_repository_enrolls_and_verifies():
+    with (
+        provisioned_postgres("huginn_recovery_identity") as url,
+        psycopg.connect(url) as connection,
+    ):
         connection.execute("SAVEPOINT lifecycle_identity_repository")
         try:
             account_id = _create_account(connection)
             repository = PostgresAccountRecoveryIdentityRepository(
                 PsycopgDatabaseSession(connection)
             )
-            pending = repository.create(
-                account_id,
-                verification_required=True,
-                pending_email="ada@example.test",
-            )
-
+            pending = repository.create(account_id, verification_required=True)
             assert repository.get_by_account_id(account_id) == pending
-            assert pending.pending_email == "ada@example.test"
-            assert pending.verified_email is None
+            assert pending.verified_at is None
 
             now = datetime.now(UTC)
-            assert (
-                repository.verify_email(account_id, "other@example.test", now) is None
-            )
-            verified = repository.verify_email(account_id, "ada@example.test", now)
+            assert repository.mark_verified(uuid4(), now) is None
+            verified = repository.mark_verified(account_id, now)
 
             assert verified is not None
-            assert verified.pending_email is None
-            assert verified.verified_email == "ada@example.test"
-            assert verified.verified_at is not None
-            assert repository.verify_email(account_id, "ada@example.test", now) is None
-            assert repository.set_pending_email(account_id, "new@example.test") is None
-
-            trusted_account_id = _create_account(connection)
-            trusted = repository.create(trusted_account_id, verification_required=False)
-            assert trusted.pending_email is None
-            enrolled = repository.set_pending_email(
-                trusted_account_id, "legacy@example.test"
-            )
-            assert enrolled is not None
-            assert enrolled.verification_required is False
-            assert enrolled.pending_email == "legacy@example.test"
-            enrolled_verified = repository.verify_email(
-                trusted_account_id, "legacy@example.test", now
-            )
-            assert enrolled_verified is not None
-            assert enrolled_verified.verified_email == "legacy@example.test"
+            assert verified.verification_required
+            assert verified.verified_at >= now
+            assert repository.get_by_account_id(account_id) == verified
         finally:
             connection.execute("ROLLBACK TO SAVEPOINT lifecycle_identity_repository")
             connection.execute("RELEASE SAVEPOINT lifecycle_identity_repository")
+
+
+def test_concurrent_email_updates_have_a_single_owner():
+    with provisioned_postgres("huginn_email_claim_collision") as url:
+        with psycopg.connect(url) as connection:
+            owners = [_create_account(connection), _create_account(connection)]
+            for owner in owners:
+                connection.execute(
+                    "INSERT INTO operational.users "
+                    "(account_id, first_name, last_name, email, phone_number, country_of_residence) "
+                    "VALUES (%s, 'Example', 'Owner', %s, '+970599000000', 'Palestine')",
+                    (owner, f"{owner}@example.test"),
+                )
+
+        ready = Barrier(2)
+        email = "concurrent@example.test"
+
+        def claim(account_id, candidate):
+            try:
+                with psycopg.connect(url) as connection:
+                    ready.wait(timeout=10)
+                    connection.execute(
+                        "UPDATE operational.users SET email=%s WHERE account_id=%s",
+                        (candidate, account_id),
+                    )
+            except psycopg.errors.UniqueViolation:
+                return False
+            return True
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(claim, owners[0], email)
+            second = pool.submit(claim, owners[1], email.upper())
+            assert sorted((first.result(), second.result())) == [False, True]
+
+        with psycopg.connect(url) as connection:
+            account = PostgresAccountRepository(PsycopgDatabaseSession(connection))
+            assert account.get_by_email(email).id in owners
 
 
 def test_live_proof_repository_replaces_by_purpose_and_consumes_once(
@@ -96,7 +112,7 @@ def test_live_proof_repository_replaces_by_purpose_and_consumes_once(
                 account_id,
                 "a" * 64,
                 ProofPurpose.VERIFY_EMAIL,
-                "first@example.test",
+                "e" * 64,
                 now + timedelta(hours=1),
                 None,
                 False,
@@ -109,7 +125,7 @@ def test_live_proof_repository_replaces_by_purpose_and_consumes_once(
                 account_id,
                 "b" * 64,
                 ProofPurpose.RESET_PASSWORD,
-                "recovery@example.test",
+                "1" * 64,
                 now + timedelta(minutes=30),
                 None,
                 False,
@@ -122,7 +138,7 @@ def test_live_proof_repository_replaces_by_purpose_and_consumes_once(
                 account_id,
                 "c" * 64,
                 ProofPurpose.VERIFY_EMAIL,
-                "second@example.test",
+                "f" * 64,
                 now + timedelta(hours=1),
                 None,
                 False,
@@ -134,7 +150,19 @@ def test_live_proof_repository_replaces_by_purpose_and_consumes_once(
             assert repository.get_by_id(stored_replacement.id) == stored_replacement
             assert repository.get_by_digest("b" * 64) == stored_reset
             assert repository.get_by_digest("c" * 64) == stored_replacement
+            assert (
+                repository.get_active_for_account(
+                    account_id, ProofPurpose.VERIFY_EMAIL, now
+                )
+                == stored_replacement
+            )
             assert repository.consume(stored_replacement.id, now)
+            assert (
+                repository.get_active_for_account(
+                    account_id, ProofPurpose.VERIFY_EMAIL, now
+                )
+                is None
+            )
             assert not repository.consume(stored_replacement.id, now)
             assert not repository.consume(stored_first.id, now)
 
@@ -163,7 +191,7 @@ def test_live_proof_consume_uses_database_clock_for_expired_proofs(
                     account_id,
                     "d" * 64,
                     ProofPurpose.RESET_PASSWORD,
-                    "ada@example.test",
+                    "2" * 64,
                     actual_now - timedelta(seconds=1),
                     None,
                     False,
@@ -183,8 +211,6 @@ def test_lifecycle_repository_mappers_reject_invalid_persisted_rows():
         uuid4(),
         False,
         None,
-        None,
-        None,
         now,
         now,
     )
@@ -193,7 +219,7 @@ def test_lifecycle_repository_mappers_reject_invalid_persisted_rows():
         uuid4(),
         "a" * 64,
         "not-a-purpose",
-        "ada@example.test",
+        "2" * 64,
         now + timedelta(hours=1),
         None,
         False,
@@ -215,7 +241,7 @@ def test_lifecycle_proof_mapper_rejects_invalid_digest_from_storage():
         uuid4(),
         "A" * 64,
         ProofPurpose.VERIFY_EMAIL.value,
-        "ada@example.test",
+        "2" * 64,
         now + timedelta(hours=1),
         None,
         False,

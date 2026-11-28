@@ -98,7 +98,7 @@ def test_old_unsubscribe_links_fail_after_recipient_change_or_resubscription(
     )
     with psycopg.connect(management_database_url) as conn:
         conn.execute(
-            "UPDATE operational.account_recovery_identity SET verified_email=%s WHERE account_id=%s",
+            "UPDATE operational.users SET email=%s WHERE account_id=%s",
             (f"{uuid4()}@example.test", account),
         )
     assert not service.unsubscribe_signed(user, old, key)

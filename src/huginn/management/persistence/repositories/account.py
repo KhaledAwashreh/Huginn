@@ -42,11 +42,12 @@ class PostgresAccountRepository(PostgresIdentityRepository, AccountRepository):
         )
         return self._map(row) if row else None
 
-    def get_by_normalized_username_for_update(self, username: str) -> Account | None:
+    def get_by_email(self, email: str) -> Account | None:
         row = self._one(
-            f"SELECT {self._columns} FROM operational.accounts "
-            "WHERE lower(username) = lower(%s) FOR UPDATE",
-            (username.strip(),),
+            f"SELECT {self._columns} FROM operational.accounts WHERE id = ("
+            "SELECT u.account_id FROM operational.users u "
+            "WHERE lower(btrim(u.email)) = %s)",
+            (email.strip().lower(),),
         )
         return self._map(row) if row else None
 

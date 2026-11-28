@@ -60,22 +60,18 @@ def test_concurrent_duplicate_email_signup_rolls_back_losing_account():
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from huginn.management.persistence.repositories.account_recovery_identity import (
-        PostgresAccountRecoveryIdentityRepository,
-    )
+    from huginn.management.persistence.repositories.user import PostgresUserRepository
 
     with provisioned_postgres("huginn_email_race") as url:
         barrier = Barrier(2)
 
-        class RacingRecovery(PostgresAccountRecoveryIdentityRepository):
+        class RacingUsers(PostgresUserRepository):
             def get_by_email(self, email):
                 result = super().get_by_email(email)
                 barrier.wait(timeout=10)
                 return result
 
-        build, _ = services(
-            url, recovery_identities_factory=lambda uow: RacingRecovery(uow.connection)
-        )
+        build, _ = services(url, users_factory=lambda uow: RacingUsers(uow.connection))
         request = signup_request()
         other = replace(
             request,
@@ -107,7 +103,7 @@ def test_concurrent_duplicate_email_signup_rolls_back_losing_account():
                 )
 
 
-def test_direct_contact_and_pending_verified_email_uniqueness():
+def test_direct_account_email_uniqueness():
     import pytest
 
     with (
@@ -141,64 +137,55 @@ def test_direct_contact_and_pending_verified_email_uniqueness():
             ).fetchone()[0]
             == "Ada"
         )
-        conn.execute(
-            "INSERT INTO operational.account_recovery_identity (account_id,verification_required,verified_email,verified_at) VALUES (%s,false,'Owner@example.test',now())",
-            (first,),
-        )
-        with pytest.raises(psycopg.errors.UniqueViolation) as error:
-            conn.execute(
-                "INSERT INTO operational.account_recovery_identity (account_id,verification_required,pending_email) VALUES (%s,true,'owner@EXAMPLE.test')",
-                (second,),
-            )
-        assert (
-            error.value.diag.constraint_name
-            == "account_recovery_identity_email_lower_key"
-        )
 
 
-def test_email_receipts_use_recovery_snapshot_after_contact_changes():
+def test_recovery_uses_the_current_email_until_its_replacement_is_verified():
     from datetime import UTC, datetime, timedelta
 
+    from huginn.management.application.requests.enroll_recovery_email_request import (
+        EnrollRecoveryEmailRequest,
+    )
     from huginn.management.application.requests.forgot_password_request import (
         ForgotPasswordRequest,
-    )
-    from huginn.management.application.requests.resend_verification_request import (
-        ResendVerificationRequest,
     )
     from huginn.management.application.requests.verify_email_request import (
         VerifyEmailRequest,
     )
+    from huginn.management.application.services.enroll_recovery_email_service import (
+        EnrollRecoveryEmailService,
+    )
     from huginn.management.application.services.forgot_password_service import (
         ForgotPasswordService,
-    )
-    from huginn.management.application.services.resend_verification_service import (
-        ResendVerificationService,
     )
     from huginn.management.application.services.verify_email_service import (
         VerifyEmailService,
     )
+    from huginn.management.domain.value_objects.common import Principal
+    from huginn.management.security.passwords import hash_password
     from tests.lifecycle_service_helpers import queued
 
     with provisioned_postgres("huginn_email_snapshot") as url:
         now = [datetime.now(UTC)]
-        build, cipher = services(url, clock=lambda: now[0])
+        build, cipher = services(
+            url, clock=lambda: now[0], hash_password_fn=hash_password
+        )
         request = signup_request()
         build(SignupService).execute(request)
         account_id, user_id = account(url, request.username)
-        changed = f"{uuid4()}@example.test"
-        with psycopg.connect(url) as conn:
-            conn.execute(
-                "UPDATE operational.users SET email=%s WHERE id=%s", (changed, user_id)
-            )
-        now[0] += timedelta(seconds=61)
-        build(ResendVerificationService).execute(
-            ResendVerificationRequest(f" {request.email.upper()} ", str(uuid4()))
-        )
         verification = queued(url, cipher, account_id, "verify_email")
         assert verification.recipient == request.email
         build(VerifyEmailService).execute(
             VerifyEmailRequest(verification.token, str(uuid4()))
         )
+        changed = f"{uuid4()}@example.test"
+        now[0] += timedelta(seconds=61)
+        build(EnrollRecoveryEmailService).execute(
+            EnrollRecoveryEmailRequest(
+                Principal(account_id, user_id), changed, request.password, str(uuid4())
+            )
+        )
+        replacement = queued(url, cipher, account_id, "verify_email")
+        assert replacement.recipient == changed
         receipt = build(ForgotPasswordService).execute(
             ForgotPasswordRequest(changed, str(uuid4()))
         )
@@ -218,7 +205,20 @@ def test_email_receipts_use_recovery_snapshot_after_contact_changes():
         assert (
             queued(url, cipher, account_id, "reset_password").recipient == request.email
         )
-        other = replace(request, username=str(uuid4()), client_ip=str(uuid4()))
+        build(VerifyEmailService).execute(
+            VerifyEmailRequest(replacement.token, str(uuid4()))
+        )
+        now[0] += timedelta(seconds=61)
+        assert (
+            build(ForgotPasswordService).execute(
+                ForgotPasswordRequest(changed.upper(), str(uuid4()))
+            )
+            == receipt
+        )
+        assert queued(url, cipher, account_id, "reset_password").recipient == changed
+        other = replace(
+            request, username=str(uuid4()), email=changed, client_ip=str(uuid4())
+        )
         assert build(SignupService).execute(other).message == receipt.message
         assert account(url, other.username) is None
 
@@ -240,9 +240,13 @@ def test_public_duplicate_email_and_contact_conflict_are_safe(management_databas
             json=second_body | {"email": f" {first_body['email'].upper()} "},
         )
         assert duplicate.status_code == 202 and duplicate.json() == receipt.json()
-        assert account(management_database_url, second) is None
+        with psycopg.connect(management_database_url) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM operational.users WHERE lower(email) = ANY(%s)",
+                ([first_body["email"], second_body["email"]],),
+            ).fetchone() == (1,)
         assert client.post("/api/v1/accounts", json=second_body).status_code == 202
-        token = _message(config, first, "verify_email").token
+        token = _message(config, first_body["email"], "verify_email").token
         assert (
             client.post(
                 "/api/v1/email-verifications", json={"token": token}
@@ -251,7 +255,7 @@ def test_public_duplicate_email_and_contact_conflict_are_safe(management_databas
         )
         login = client.post(
             "/api/v1/sessions",
-            json={"username": first, "password": first_body["password"]},
+            json={"email": first_body["email"], "password": first_body["password"]},
         )
         conflict = client.patch(
             "/api/v1/me",
@@ -291,14 +295,18 @@ def test_trusted_unverified_contact_is_not_forgot_destination(management_databas
             unknown.status_code == known.status_code == 202
             and known.json() == unknown.json()
         )
-        other = str(uuid4())
+        other = _signup(str(uuid4()))
         assert (
             client.post(
-                "/api/v1/accounts", json=_signup(other) | {"email": email.upper()}
+                "/api/v1/accounts", json=other | {"email": email.upper()}
             ).status_code
             == 202
         )
-        assert account(management_database_url, other) is None
+        with psycopg.connect(management_database_url) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM operational.users WHERE lower(email) = ANY(%s)",
+                ([email, other["email"]],),
+            ).fetchone() == (1,)
     with psycopg.connect(management_database_url) as conn:
         account_id = account(management_database_url, username)[0]
         assert (

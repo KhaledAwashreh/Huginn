@@ -16,19 +16,11 @@ class ForgotPasswordService(_LifecycleOperations):
         email = normalized_email(request.email)
         self._admit(request.client_ip, email=email)
         with self._uow_factory() as uow:
-            located = self._recovery_factory(uow).get_by_email(email)
+            located = self._active_user_for_email(uow, email)
             if located is not None:
-                account = self._accounts_factory(uow).get_by_id_for_update(
-                    located.account_id
-                )
-                identity = self._identity(uow, located.account_id)
-                destination = identity.verified_email
-                if (
-                    account is not None
-                    and account.status == "active"
-                    and destination is not None
-                    and destination.strip().lower() == email
-                ):
-                    self._queue(uow, account, ProofPurpose.RESET_PASSWORD, destination)
+                account, user = located
+                identity = self._recovery_factory(uow).get_by_account_id(account.id)
+                if identity is not None and identity.verified_at is not None:
+                    self._queue(uow, account, ProofPurpose.RESET_PASSWORD, user.email)
             uow.commit()
         return ForgotPasswordResponse()

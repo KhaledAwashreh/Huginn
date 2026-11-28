@@ -7,6 +7,8 @@ from threading import RLock
 
 from huginn.management.application.errors.errors import RateLimitError
 
+type _LoginKey = tuple[str, str]
+
 
 @dataclass(eq=False)
 class _Window:
@@ -19,13 +21,13 @@ class _Window:
 class LoginReservation:
     """A slot held while one password verification is in progress."""
 
-    key: tuple[str, str]
+    key: _LoginKey
     window: _Window
     token: object
 
 
 class FailedLoginThrottle:
-    """Count failures by client IP and normalized username in fixed windows.
+    """Count failures by client IP and normalized account email.
 
     State is process-local, so this adapter is intended for one process until a
     shared store is configured.
@@ -43,14 +45,14 @@ class FailedLoginThrottle:
         self._clock = clock or (lambda: datetime.now(UTC))
         self._max_failures = max_failures
         self._window = window
-        self._windows: dict[tuple[str, str], _Window] = {}
+        self._windows: dict[_LoginKey, _Window] = {}
         self._lock = RLock()
 
     @staticmethod
-    def _key(client_ip: str, username: str) -> tuple[str, str]:
-        return client_ip.strip(), username.strip().lower()
+    def _key(client_ip: str, email: str) -> _LoginKey:
+        return client_ip.strip(), email.strip().lower()
 
-    def _current(self, key: tuple[str, str], now: datetime) -> _Window | None:
+    def _current(self, key: _LoginKey, now: datetime) -> _Window | None:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("throttle clock must return a timezone-aware datetime")
         for expired_key, state in tuple(self._windows.items()):
@@ -62,10 +64,10 @@ class FailedLoginThrottle:
             return None
         return state
 
-    def reserve(self, client_ip: str, username: str) -> LoginReservation:
+    def reserve(self, client_ip: str, email: str) -> LoginReservation:
         """Atomically reserve one attempt before password verification."""
         with self._lock:
-            key = self._key(client_ip, username)
+            key = self._key(client_ip, email)
             now = self._clock()
             state = self._current(key, now)
             if state is None:
@@ -77,21 +79,21 @@ class FailedLoginThrottle:
             state.reservations.add(token)
             return LoginReservation(key, state, token)
 
-    def is_limited(self, client_ip: str, username: str) -> bool:
+    def is_limited(self, client_ip: str, email: str) -> bool:
         with self._lock:
-            state = self._current(self._key(client_ip, username), self._clock())
+            state = self._current(self._key(client_ip, email), self._clock())
             return state is not None and (
                 state.failures + len(state.reservations) >= self._max_failures
             )
 
-    def check(self, client_ip: str, username: str) -> None:
-        if self.is_limited(client_ip, username):
+    def check(self, client_ip: str, email: str) -> None:
+        if self.is_limited(client_ip, email):
             raise RateLimitError("login attempts are temporarily limited")
 
     def record_failure(
         self,
         client_ip: str,
-        username: str,
+        email: str,
         reservation: LoginReservation | None = None,
     ) -> None:
         with self._lock:
@@ -100,7 +102,7 @@ class FailedLoginThrottle:
                 if state is not None:
                     state.failures += 1
                 return
-            key = self._key(client_ip, username)
+            key = self._key(client_ip, email)
             now = self._clock()
             state = self._current(key, now)
             if state is None:
@@ -111,12 +113,12 @@ class FailedLoginThrottle:
     def record_success(
         self,
         client_ip: str,
-        username: str,
+        email: str,
         reservation: LoginReservation | None = None,
     ) -> None:
         with self._lock:
             if reservation is None:
-                self._windows.pop(self._key(client_ip, username), None)
+                self._windows.pop(self._key(client_ip, email), None)
                 return
             state = self._take_reservation(reservation)
             if state is not None:

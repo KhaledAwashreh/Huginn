@@ -14,7 +14,7 @@ class AccountLifecycleProofRow(BaseModel):
     account_id: UUID
     token_digest: str = Field(repr=False)
     purpose: Literal["verify_email", "reset_password"]
-    destination: str = Field(repr=False)
+    destination_digest: str = Field(repr=False)
     expires_at: datetime
     consumed_at: datetime | None
     superseded: bool

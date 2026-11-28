@@ -84,28 +84,20 @@ the latter references `operational.accounts`, `ops.job_runs`, and
 
 ## Public account lifecycle upgrade
 
-Existing management databases require the additive lifecycle upgrade before
-public signup or the mail worker is enabled:
+Apply the lifecycle upgrade before deploying account writers and the mail worker:
 
 ```bash
 rtk proxy psql "$HUGINN_MANAGEMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema/operational-account-lifecycle.sql
 ```
 
-This file owns its transaction. It creates `account_recovery_identity`,
-`account_lifecycle_proofs`, `lifecycle_mail_outbox`, and `lifecycle_throttle`
-under `operational`, locks account writes during the trusted legacy backfill,
-and preserves existing account, user, password, and active/disabled state.
-Backfilled accounts receive `verification_required=false` with no pending or
-verified email. Contact email is never assumed to prove recovery ownership.
-Reapplying the file preserves existing recovery rows, including pending
-public signups and verified destinations. Fresh installs already receive
-these tables from `operational.sql` and need no separate upgrade.
-
-Contact emails and pending-or-verified recovery destinations now have normalized
-case-insensitive unique indexes. If existing data contains duplicate normalized
-values, the migration aborts its transaction with operator guidance. Inspect
-and resolve account ownership explicitly before rerunning; no rows are merged,
-deleted or silently verified. A conflicting contact-email update rolls back.
+The upgrade runs in one transaction. It creates the lifecycle tables on legacy
+installs and consolidates account email into `operational.users.email` where
+separate verified and pending columns exist. It preserves verified owners, keeps
+required signup addresses eligible for verification, and retains the existing
+contact email for trusted unverified accounts. Proofs retain a destination
+fingerprint. An active legacy link for a discarded address must be reissued.
+If the resulting addresses conflict after normalization, the transaction aborts
+so an operator can resolve ownership. Fresh installs already have this schema.
 
 Deploy writers that create an explicit recovery identity in the account
 transaction before allowing account creation after the migration. The schema
@@ -123,10 +115,29 @@ repeat backfill preservation, fresh-schema column/constraint/index parity,
 and persistence safeguards against disposable PostgreSQL 16 provisioned by
 `tests.postgres_harness`. It never uses a shared deployment database.
 
-Rollback disables public lifecycle routes and the mail worker while retaining
-these additive tables. Keep the verification login gate for public accounts
-or disable their login operationally; an older server without the gate would
-allow unverified public accounts to log in.
+The single-email schema requires a compatible server and worker. Stop lifecycle
+traffic and the mail worker when switching builds and retain the public signup
+verification gate during rollback.
+
+## Account email cutover preflight
+
+Run the read-only audit against the target management database after applying
+the account email schema upgrade and before enabling email sign-in. It reads
+`HUGINN_MANAGEMENT_DATABASE_URL`.
+
+```bash
+rtk uv run python -m huginn.management.account_email_preflight
+```
+
+The audit checks the address stored on each User. Missing identity data,
+invalid addresses, founder placeholders, and duplicate normalized sign-in
+addresses block the cutover. The audit preserves existing verification status
+and never writes to the database.
+
+Output includes account IDs and issue codes. Use `--include-addresses` in a
+private terminal if you need to inspect addresses for the accounts with
+findings. Exit status 0 means there are no blocking findings. Status 1 means
+the audit was unavailable, and status 2 means there are blockers to resolve.
 
 ## Existing Pre-KAN-83 Databases
 
@@ -286,11 +297,11 @@ as their headline. Replace placeholder personal details through the profile UI.
 
 Compose applies this seed in a one-shot service before starting application services,
 for fresh and existing compatible volumes. New Account, User, ProfessionalProfile
-and trusted recovery-identity rows are created in one transaction. Reruns preserve
-existing admin credentials, disablement and profile/recovery state; a pre-existing
-ordinary username or email collision fails instead of granting that user admin
-access. No hardcoded password, verified email claim or recurring password reset is
-introduced. See [Compose administration](../../docs/docker-compose.md#administration-and-data).
+and trusted recovery-identity rows are created in one transaction. Reruns look up
+the fixed founder handle first and use the legacy selector only if that handle
+is absent. The selected account must already be an administrator. Reruns preserve
+its password, status, profile, and verification state. A new founder requires a
+unique email. See [Compose administration](../../docs/docker-compose.md#administration-and-data).
 
 ## Initial EU-Startups collection window
 

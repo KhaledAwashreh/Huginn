@@ -116,7 +116,7 @@ it('a stale bootstrap response cannot erase a newly logged-in identity', async (
   });
   const previous = session.bootstrap();
   session.clear();
-  const login = session.login({ username: 'new-user', password: 'new-password' });
+  const login = session.login({ email: 'new-user@example.test', password: 'new-password' });
   await Promise.resolve();
   await Promise.resolve();
   resolveOld?.(Response.json({}, { status: 401 }));

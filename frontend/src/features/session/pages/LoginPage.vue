@@ -8,12 +8,11 @@ import { ApiError } from '../../../api/apiError';
 import FieldFeedback from '../../../shared/ui/FieldFeedback.vue';
 import { validateReturnPath } from '../../../shared/navigation/validateReturnPath';
 import { useSession } from '../composables/useSession';
-import type { LoginDraft } from '../forms/loginDraft';
 
 const router = useRouter();
 const route = useRoute();
 const session = useSession();
-const draft = reactive<LoginDraft>({ username: '', password: '' });
+const draft = reactive({ email: '', password: '' });
 const pending = ref(false);
 const message = ref('');
 async function submit(): Promise<void> {
@@ -21,13 +20,13 @@ async function submit(): Promise<void> {
   pending.value = true;
   message.value = '';
   try {
-    await session.login({ ...draft });
+    await session.login({ email: draft.email.trim(), password: draft.password });
     await router.replace(validateReturnPath(route.query.return));
   } catch (error) {
     message.value =
       error instanceof ApiError
         ? error.status === 401
-          ? 'Unable to sign in. Check your username and password. If you just created an account, verify your email first.'
+          ? 'Unable to sign in. Check your email and password. If you just created an account, verify your email first.'
           : error.message
         : 'Sign in could not be completed. Check your connection and try again.';
   } finally {
@@ -45,10 +44,11 @@ async function submit(): Promise<void> {
       <p class="muted">Sign in to your workspace.</p>
       <form class="form-stack" @submit.prevent="submit">
         <div class="field-group">
-          <label for="login-username">Username</label>
+          <label for="login-email">Email</label>
           <InputText
-            id="login-username"
-            v-model="draft.username"
+            id="login-email"
+            v-model="draft.email"
+            type="email"
             autocomplete="username"
             required
             :disabled="pending"

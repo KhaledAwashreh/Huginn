@@ -53,7 +53,7 @@ def test_actual_https_ingress_authentication_and_forwarded_identity(
             "/api/v1/sessions",
             method="POST",
             headers=same_origin,
-            data={"username": username, "password": password},
+            data={"email": f"{username}@example.test", "password": password},
         )
         assert login[0] == 200
         assert "Secure" in login[1]["set-cookie"]
@@ -93,7 +93,7 @@ def test_actual_https_ingress_authentication_and_forwarded_identity(
                 "/api/v1/sessions",
                 method="POST",
                 headers=hostile,
-                data={"username": username, "password": password},
+                data={"email": f"{username}@example.test", "password": password},
             )[0]
             == 403
         )

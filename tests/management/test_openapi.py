@@ -290,6 +290,10 @@ def test_openapi_documents_configured_session_cookie_and_clearing():
     assert schemes["csrfHeader"]["in"] == "header"
     assert schemes["csrfHeader"]["name"] == "X-CSRF-Token"
 
+    login_request = document["components"]["schemas"]["LoginRequest"]
+    assert set(login_request["required"]) == {"email", "password"}
+    assert set(login_request["properties"]) == {"email", "password"}
+
     login = document["paths"]["/api/v1/sessions"]["post"]["responses"]["200"]
     cookie = login["headers"]["Set-Cookie"]
     assert cookie["schema"]["type"] == "string"

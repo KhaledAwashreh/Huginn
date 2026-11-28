@@ -6,7 +6,7 @@ from huginn.management.presentation.api.requests.common import RequestModel
 
 
 class LoginRequest(RequestModel):
-    username: str = Field(min_length=1)
+    email: str = Field(min_length=1, max_length=254)
     password: str
 
 

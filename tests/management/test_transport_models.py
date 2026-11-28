@@ -52,7 +52,9 @@ def test_strict_request_models_reject_unknown_fields_and_coercion():
             {"name": "Valid", "description": "Valid", "user_id": str(uuid4())}
         )
     with pytest.raises(ValidationError):
-        LoginRequest.model_validate({"username": "alice", "password": "secret", "x": 1})
+        LoginRequest.model_validate(
+            {"email": "alice@example.test", "password": "secret", "x": 1}
+        )
 
 
 def test_patch_models_preserve_omission_null_and_empty_collection_semantics():

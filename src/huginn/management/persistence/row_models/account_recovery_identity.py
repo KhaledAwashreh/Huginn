@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class AccountRecoveryIdentityRow(BaseModel):
@@ -11,8 +11,6 @@ class AccountRecoveryIdentityRow(BaseModel):
 
     account_id: UUID
     verification_required: bool
-    pending_email: str | None = Field(repr=False)
-    verified_email: str | None = Field(repr=False)
     verified_at: datetime | None
     created_at: datetime
     updated_at: datetime

@@ -25,7 +25,7 @@ def test_browser_login_rejects_untrusted_origin_before_credentials(headers):
     with TestClient(app) as client:
         result = client.post(
             "/api/v1/sessions",
-            json={"username": "Owner", "password": "long enough password"},
+            json={"email": "owner@example.test", "password": "long enough password"},
             headers=headers,
         )
     assert result.status_code == 403
@@ -47,7 +47,7 @@ def test_same_origin_and_trusted_operator_login_work(headers):
     with TestClient(app) as client:
         result = client.post(
             "/api/v1/sessions",
-            json={"username": "Owner", "password": "long enough password"},
+            json={"email": "owner@example.test", "password": "long enough password"},
             headers=headers,
         )
     assert result.status_code == 200
@@ -60,7 +60,7 @@ def test_login_requires_json_before_credentials():
     with TestClient(app) as client:
         result = client.post(
             "/api/v1/sessions",
-            content='{"username":"Owner","password":"long enough password"}',
+            content='{"email":"owner@example.test","password":"long enough password"}',
             headers={"Content-Type": "text/plain"},
         )
     assert result.status_code == 403

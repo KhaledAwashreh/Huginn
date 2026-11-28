@@ -73,7 +73,7 @@ def create_session(
     service: Annotated[Any, Depends(get_login_service)],
 ) -> LoginResponse:
     issued = service.login(
-        username=body.username,
+        email=body.email,
         password=body.password,
         client_ip=request.client.host if request.client else "",
     )

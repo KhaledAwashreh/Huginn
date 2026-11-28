@@ -12,15 +12,14 @@ def test_lifecycle_repository_contracts_expose_atomic_operations_in_exact_layers
             "AccountRecoveryIdentityRepository",
             {
                 "get_by_account_id",
-                "get_by_email",
                 "create",
-                "set_pending_email",
-                "verify_email",
+                "mark_verified",
             },
         ),
         "persistence/contracts/repositories/account_lifecycle_proof": (
             "AccountLifecycleProofRepository",
             {
+                "get_active_for_account",
                 "get_by_digest",
                 "get_by_id",
                 "replace",

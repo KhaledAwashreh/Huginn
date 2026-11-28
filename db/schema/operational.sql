@@ -19,29 +19,21 @@ CREATE UNIQUE INDEX accounts_username_lower_key
 CREATE TABLE operational.account_recovery_identity (
     account_id UUID PRIMARY KEY REFERENCES operational.accounts (id),
     verification_required BOOLEAN NOT NULL,
-    pending_email TEXT CHECK (pending_email <> '' AND pending_email !~ '(^[[:space:]])|([[:space:]]$)'),
-    verified_email TEXT CHECK (verified_email <> '' AND verified_email !~ '(^[[:space:]])|([[:space:]]$)'),
     verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK ((verified_email IS NULL) = (verified_at IS NULL)),
-    CHECK (pending_email IS NULL OR verified_email IS NULL),
-    CHECK (NOT verification_required OR pending_email IS NOT NULL OR verified_email IS NOT NULL)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE UNIQUE INDEX account_recovery_identity_email_lower_key
-    ON operational.account_recovery_identity (lower(btrim(COALESCE(pending_email, verified_email))));
 
 CREATE TABLE operational.account_lifecycle_proofs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     account_id UUID NOT NULL REFERENCES operational.accounts (id),
     token_digest TEXT NOT NULL UNIQUE CHECK (token_digest ~ '^[0-9a-f]{64}$'),
     purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
-    destination TEXT NOT NULL CHECK (destination <> '' AND destination !~ '(^[[:space:]])|([[:space:]]$)'),
     expires_at TIMESTAMPTZ NOT NULL,
     consumed_at TIMESTAMPTZ,
     superseded BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    destination_digest TEXT NOT NULL CHECK (destination_digest ~ '^[0-9a-f]{64}$'),
     UNIQUE (id, account_id, purpose),
     CHECK (expires_at > created_at),
     CHECK (consumed_at IS NULL OR consumed_at >= created_at)

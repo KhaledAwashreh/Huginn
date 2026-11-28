@@ -19,46 +19,22 @@ from huginn.management.domain.value_objects.verification_state import (
 
 def test_recovery_identity_derives_pending_verified_and_trusted_states():
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    trusted = AccountRecoveryIdentity(uuid4(), False, None, None, None, now, now)
-    pending = replace(trusted, pending_email="ada@example.test")
-    verified = replace(
-        pending,
-        pending_email=None,
-        verified_email="ada@example.test",
-        verified_at=now,
-    )
+    trusted = AccountRecoveryIdentity(uuid4(), False, None, now, now)
+    pending = replace(trusted, verification_required=True)
+    verified = replace(pending, verified_at=now)
 
     assert trusted.verification_state is VerificationState.TRUSTED
     assert pending.verification_state is VerificationState.PENDING
     assert verified.verification_state is VerificationState.VERIFIED
 
 
-def test_recovery_identity_rejects_conflicting_verification_addresses():
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-
-    with pytest.raises(LifecycleProofError, match="pending_email"):
-        AccountRecoveryIdentity(
-            uuid4(),
-            True,
-            "ada@example.test",
-            "old@example.test",
-            now,
-            now,
-            now,
-        )
-
-
 def test_recovery_identity_rejects_naive_or_reversed_timestamps():
     now = datetime(2026, 1, 1, tzinfo=UTC)
     with pytest.raises(LifecycleProofError, match="created_at"):
-        AccountRecoveryIdentity(
-            uuid4(), False, None, None, None, now.replace(tzinfo=None), now
-        )
+        AccountRecoveryIdentity(uuid4(), False, None, now.replace(tzinfo=None), now)
 
     with pytest.raises(LifecycleProofError, match="updated_at"):
-        AccountRecoveryIdentity(
-            uuid4(), False, None, None, None, now, now - timedelta(seconds=1)
-        )
+        AccountRecoveryIdentity(uuid4(), False, None, now, now - timedelta(seconds=1))
 
 
 def test_lifecycle_proof_requires_expiry_after_creation_and_aware_times():
@@ -68,7 +44,7 @@ def test_lifecycle_proof_requires_expiry_after_creation_and_aware_times():
         uuid4(),
         "a" * 64,
         ProofPurpose.VERIFY_EMAIL,
-        "ada@example.test",
+        "d" * 64,
     )
 
     with pytest.raises(LifecycleProofError, match="expires_at"):
@@ -91,7 +67,7 @@ def test_lifecycle_proof_purposes_are_explicit_and_secrets_are_redacted():
         uuid4(),
         "b" * 64,
         ProofPurpose.RESET_PASSWORD,
-        "private@example.test",
+        "e" * 64,
         now + timedelta(minutes=30),
         None,
         False,
@@ -103,7 +79,7 @@ def test_lifecycle_proof_purposes_are_explicit_and_secrets_are_redacted():
         "reset_password",
     ]
     assert "b" * 64 not in repr(proof)
-    assert "private@example.test" not in repr(proof)
+    assert "e" * 64 not in repr(proof)
     with pytest.raises(FrozenInstanceError):
         proof.superseded = True
 
@@ -119,7 +95,7 @@ def test_lifecycle_proof_rejects_non_sha256_token_digests(digest):
             uuid4(),
             digest,
             ProofPurpose.VERIFY_EMAIL,
-            "ada@example.test",
+            "d" * 64,
             now + timedelta(hours=1),
             None,
             False,
@@ -139,8 +115,6 @@ def test_recovery_identity_rejects_invalid_uuid_and_boolean_types(
         AccountRecoveryIdentity(
             account_id,
             verification_required,
-            None,
-            None,
             None,
             now,
             now,
@@ -165,7 +139,7 @@ def test_lifecycle_proof_rejects_invalid_uuid_and_boolean_types(
             account_id,
             "c" * 64,
             ProofPurpose.VERIFY_EMAIL,
-            "ada@example.test",
+            "d" * 64,
             now + timedelta(hours=1),
             None,
             superseded,
@@ -173,10 +147,17 @@ def test_lifecycle_proof_rejects_invalid_uuid_and_boolean_types(
         )
 
 
-def test_recovery_identity_hides_addresses_from_repr():
+def test_lifecycle_proof_requires_a_destination_digest():
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    identity = AccountRecoveryIdentity(
-        uuid4(), True, "private@example.test", None, None, now, now
-    )
-
-    assert "private@example.test" not in repr(identity)
+    with pytest.raises(LifecycleProofError, match="destination_digest"):
+        AccountLifecycleProof(
+            uuid4(),
+            uuid4(),
+            "a" * 64,
+            ProofPurpose.VERIFY_EMAIL,
+            "private@example.test",
+            now + timedelta(hours=1),
+            None,
+            False,
+            now,
+        )

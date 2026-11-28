@@ -16,7 +16,8 @@ from huginn.management.security.csrf import derive_csrf_token
 
 NOW = datetime(2026, 1, 2, tzinfo=UTC)
 PASSWORD = "correct horse battery staple"
-GENERIC_FAILURE = "invalid username or password"
+EMAIL = "owner@example.test"
+GENERIC_FAILURE = "invalid email or password"
 
 
 class Uow:
@@ -44,16 +45,8 @@ class Uow:
 class Accounts:
     def __init__(self, account=None, fail_set=False):
         self.account, self.fail_set = account, fail_set
-        self.set_hashes, self.lookups, self.locked_lookups = [], [], []
+        self.set_hashes, self.lookups = [], []
         self.id_locked_lookups = []
-
-    def get_by_normalized_username(self, username):
-        self.lookups.append(username)
-        return self.account
-
-    def get_by_normalized_username_for_update(self, username):
-        self.locked_lookups.append(username)
-        return self.account
 
     def get_by_id(self, account_id):
         return self.account if self.account and self.account.id == account_id else None
@@ -61,6 +54,10 @@ class Accounts:
     def get_by_id_for_update(self, account_id):
         self.id_locked_lookups.append(account_id)
         return self.get_by_id(account_id)
+
+    def get_by_email(self, email):
+        self.lookups.append(email)
+        return next(self.email_owners, None)
 
     def set_password_hash(self, account_id, value):
         if self.fail_set:
@@ -91,22 +88,17 @@ class Throttle:
         self.limited = limited
         self.checks, self.failures, self.successes = [], [], []
 
-    def check(self, ip, username):
-        self.checks.append((ip, username))
+    def reserve(self, ip, email):
+        self.checks.append((ip, email))
         if self.limited:
             raise RateLimitError("login attempts are temporarily limited")
+        return (ip, email, len(self.checks))
 
-    def reserve(self, ip, username):
-        self.checks.append((ip, username))
-        if self.limited:
-            raise RateLimitError("login attempts are temporarily limited")
-        return (ip, username, len(self.checks))
+    def record_failure(self, ip, email, reservation=None):
+        self.failures.append((ip, email))
 
-    def record_failure(self, ip, username, reservation=None):
-        self.failures.append((ip, username))
-
-    def record_success(self, ip, username, reservation=None):
-        self.successes.append((ip, username))
+    def record_success(self, ip, email, reservation=None):
+        self.successes.append((ip, email))
 
     def release(self, reservation):
         pass
@@ -130,12 +122,16 @@ def make_login(
     dummy_hash="dummy-hash",
     use_werkzeug_rehash=False,
     recovery_identity=...,
+    email_owners=None,
 ):
     uow, repos = uow or Uow(), Accounts(account)
+    repos.email_owners = iter(
+        (account, account) if email_owners is None else email_owners
+    )
     sessions, throttle = sessions or Sessions(), throttle or Throttle()
     if recovery_identity is ...:
         recovery_identity = SimpleNamespace(
-            verification_required=False, verified_email=None
+            verification_required=False, verified_at=None
         )
     verified = []
 
@@ -149,7 +145,7 @@ def make_login(
         throttle,
         accounts_factory=lambda _: repos,
         recovery_identities_factory=lambda _: SimpleNamespace(
-            get_by_account_id=lambda _: recovery_identity
+            get_by_account_id=lambda _: recovery_identity,
         ),
         sessions_factory=lambda _: sessions,
         clock=lambda: NOW,
@@ -161,6 +157,25 @@ def make_login(
         dummy_password_hash=(None if use_werkzeug_rehash else dummy_hash),
     )
     return service, uow, repos, sessions, throttle, verified
+
+
+def test_email_login_rechecks_destination_under_lock():
+    account = owner()
+    recovery = SimpleNamespace(verification_required=True, verified_at=NOW)
+    service, work, repos, sessions, throttle, _ = make_login(
+        account=account, email_owners=(account, None), recovery_identity=recovery
+    )
+
+    with pytest.raises(AuthenticationError):
+        service.login(
+            email=" OLD@example.test ", password=PASSWORD, client_ip="192.0.2.1"
+        )
+
+    assert throttle.checks == throttle.failures == [("192.0.2.1", "old@example.test")]
+    assert repos.lookups == ["old@example.test", "old@example.test"]
+    assert repos.id_locked_lookups == [account.id]
+    assert sessions.created == []
+    assert work.commits == 0
 
 
 @pytest.mark.parametrize(
@@ -176,12 +191,12 @@ def test_login_credential_failures_are_generic_and_counted(account_value, valid)
         account=account_value, valid=valid
     )
     with pytest.raises(AuthenticationError) as raised:
-        service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+        service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert str(raised.value) == GENERIC_FAILURE
     assert len(checked) == 1
     if account_value is None or account_value.status == "disabled":
         assert checked == [(PASSWORD, "dummy-hash")]
-    assert throttle.failures == [("192.0.2.1", "Owner")]
+    assert throttle.failures == [("192.0.2.1", EMAIL)]
     assert throttle.successes == [] and sessions.created == []
     assert uow.rollbacks == 1 and uow.commits == 0
 
@@ -189,10 +204,10 @@ def test_login_credential_failures_are_generic_and_counted(account_value, valid)
 def test_login_checks_throttle_before_password_validation_and_counts_invalid_length():
     service, _, _, sessions, throttle, checked = make_login()
     with pytest.raises(AuthenticationError) as raised:
-        service.login(username="Owner", password="short", client_ip="192.0.2.1")
+        service.login(email=EMAIL, password="short", client_ip="192.0.2.1")
     assert str(raised.value) == GENERIC_FAILURE
-    assert throttle.checks == [("192.0.2.1", "Owner")]
-    assert throttle.failures == [("192.0.2.1", "Owner")]
+    assert throttle.checks == [("192.0.2.1", EMAIL)]
+    assert throttle.failures == [("192.0.2.1", EMAIL)]
     assert sessions.created == [] and checked == []
 
 
@@ -201,7 +216,7 @@ def test_limited_login_stops_before_lookup():
         account=owner(), throttle=Throttle(limited=True)
     )
     with pytest.raises(RateLimitError):
-        service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+        service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert repos.lookups == [] and uow.rollbacks == 0
     assert throttle.failures == []
 
@@ -209,7 +224,7 @@ def test_limited_login_stops_before_lookup():
 def test_login_success_persists_digest_session_commits_then_resets_throttle():
     account_value = owner()
     service, uow, repos, sessions, throttle, checked = make_login(account=account_value)
-    result = service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+    result = service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert result.account_id == account_value.id
     assert (
         result.session_token == "session-secret"
@@ -220,9 +235,10 @@ def test_login_success_persists_digest_session_commits_then_resets_throttle():
     assert sessions.created[0].token_digest != result.session_token
     assert sessions.created[0].csrf_digest != result.csrf_token
     assert checked == [(PASSWORD, "stored-hash")]
-    assert repos.locked_lookups == ["Owner"]
+    assert repos.id_locked_lookups == [account_value.id]
+    assert repos.lookups == [EMAIL, EMAIL]
     assert uow.commits == 1 and uow.rollbacks == 0
-    assert throttle.successes == [("192.0.2.1", "Owner")]
+    assert throttle.successes == [("192.0.2.1", EMAIL)]
 
 
 def test_login_rehashes_when_full_scrypt_parameters_change_and_keeps_current_default():
@@ -232,12 +248,12 @@ def test_login_rehashes_when_full_scrypt_parameters_change_and_keeps_current_def
     service, _, repos, _, _, _ = make_login(
         account=old, use_werkzeug_rehash=True, hash_fn=lambda _: "upgraded"
     )
-    service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+    service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert repos.set_hashes == [(old.id, "upgraded")]
 
     current = owner(password_hash=generate_password_hash(PASSWORD, method="scrypt"))
     service, _, repos, _, _, _ = make_login(account=current, use_werkzeug_rehash=True)
-    service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+    service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert repos.set_hashes == []
 
 
@@ -249,7 +265,7 @@ def test_login_rehashes_legacy_pbkdf2_hash_to_configured_scrypt():
         hash_fn=lambda _: "new-scrypt-hash",
     )
 
-    service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+    service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
 
     assert verified == [(PASSWORD, legacy.password_hash)]
     assert repos.set_hashes == [(legacy.id, "new-scrypt-hash")]
@@ -260,7 +276,7 @@ def test_session_creation_failure_rolls_back_without_success_reset():
         account=owner(), sessions=Sessions(fail_create=True)
     )
     with pytest.raises(RuntimeError, match="session write failure"):
-        service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+        service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
     assert uow.rollbacks == 1 and throttle.successes == []
 
 
@@ -279,9 +295,9 @@ def test_unexpected_login_failure_releases_reserved_throttle_capacity():
     )
 
     with pytest.raises(RuntimeError, match="verifier unavailable"):
-        service.login(username="Owner", password=PASSWORD, client_ip="192.0.2.1")
+        service.login(email=EMAIL, password=PASSWORD, client_ip="192.0.2.1")
 
-    reservation = throttle.reserve("192.0.2.1", "Owner")
+    reservation = throttle.reserve("192.0.2.1", EMAIL)
     throttle.release(reservation)
 
 

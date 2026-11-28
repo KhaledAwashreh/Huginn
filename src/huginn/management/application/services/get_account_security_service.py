@@ -17,9 +17,7 @@ class GetAccountSecurityService(_LifecycleOperations):
             identity = self._identity(uow, account.id)
             return GetAccountSecurityResponse(
                 AccountSecurity(
-                    account.username,
-                    identity.verification_required,
-                    identity.verified_email is not None,
-                    identity.verified_email,
+                    email_verification_required=identity.verification_required,
+                    email_verified=identity.verified_at is not None,
                 )
             )

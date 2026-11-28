@@ -2,9 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 const PASSWORD = 'browser-only-correct-horse-battery';
-async function login(page: Page, username: string): Promise<void> {
+async function login(page: Page, email: string): Promise<void> {
   await page.goto('/login');
-  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Recommendations', exact: true })).toBeVisible();
@@ -15,7 +15,7 @@ async function openSecurity(page: Page): Promise<void> {
 }
 
 test('legacy configuration links lead to the single profile form', async ({ page }) => {
-  await login(page, 'browser-config');
+  await login(page, 'browser-config@example.test');
   for (const path of [
     '/account',
     '/professional-profile',
@@ -39,10 +39,10 @@ test('password change in Security revokes all browser sessions', async ({
   browser,
   baseURL,
 }) => {
-  await login(page, 'browser-password');
+  await login(page, 'browser-password@example.test');
   const other = await browser.newContext(baseURL ? { baseURL } : {});
   const otherPage = await other.newPage();
-  await login(otherPage, 'browser-password');
+  await login(otherPage, 'browser-password@example.test');
   await openSecurity(page);
   await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
   await page
@@ -55,7 +55,7 @@ test('password change in Security revokes all browser sessions', async ({
 });
 
 test('Security settings retain keyboard access and narrow layout', async ({ page }) => {
-  await login(page, 'browser-visual');
+  await login(page, 'browser-visual@example.test');
   await openSecurity(page);
   await page.getByLabel('Current password', { exact: true }).focus();
   await page.keyboard.press('Tab');

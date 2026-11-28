@@ -15,9 +15,13 @@ from huginn.management.application.errors.lifecycle import LifecycleIntegrityErr
 from huginn.management.domain.entities.session import Session
 from huginn.management.domain.errors.errors import ValidationDomainError
 from huginn.management.domain.value_objects.common import Principal
+from huginn.management.domain.value_objects.proof_purpose import ProofPurpose
 from huginn.management.domain.value_objects.session import NewSession
 from huginn.management.persistence.contracts.repositories.account import (
     AccountRepository,
+)
+from huginn.management.persistence.contracts.repositories.account_lifecycle_proof import (
+    AccountLifecycleProofRepository,
 )
 from huginn.management.persistence.contracts.repositories.account_recovery_identity import (
     AccountRecoveryIdentityRepository,
@@ -126,6 +130,8 @@ class AuthenticationService:
             [UnitOfWorkProtocol], AccountRecoveryIdentityRepository
         ]
         | None = None,
+        proofs_factory: Callable[[UnitOfWorkProtocol], AccountLifecycleProofRepository]
+        | None = None,
         sessions_factory: Callable[[UnitOfWorkProtocol], SessionRepository]
         | None = None,
         clock: Callable[[], datetime] | None = None,
@@ -141,6 +147,7 @@ class AuthenticationService:
         self._throttle = throttle
         self._accounts_factory = accounts_factory
         self._recovery_identities_factory = recovery_identities_factory
+        self._proofs_factory = proofs_factory
         self._sessions_factory = sessions_factory
         self._clock = clock
         self._token_generator = token_generator
@@ -182,28 +189,36 @@ class AuthenticationService:
             ),
         )
 
-    def login(self, *, username: str, password: str, client_ip: str) -> IssuedSession:
+    def login(
+        self,
+        *,
+        email: str,
+        password: str,
+        client_ip: str,
+    ) -> IssuedSession:
         """Verify credentials and issue a new session in one unit of work."""
-        reservation = self._throttle.reserve(client_ip, username)
-        completed = False
+        email = email.strip().lower()
+        reservation = self._throttle.reserve(client_ip, email)
         try:
             try:
                 secret = Password(password)
             except (TypeError, ValueError) as exc:
-                self._throttle.record_failure(client_ip, username, reservation)
-                completed = True
                 raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE) from exc
 
             with self._uow_factory() as uow:
                 accounts = self._accounts(uow)
-                account = accounts.get_by_normalized_username_for_update(username)
+                candidate = accounts.get_by_email(email)
+                account = (
+                    accounts.get_by_id_for_update(candidate.id)
+                    if candidate is not None
+                    else None
+                )
                 encoded_hash = (
                     account.password_hash
                     if account is not None and account.status == "active"
                     else self._dummy_password_hash
                 )
                 verified = self._verify_password(secret, encoded_hash)
-                recovery = None
                 if account is not None and account.status == "active":
                     if self._recovery_identities_factory is None:
                         raise LifecycleIntegrityError(
@@ -216,14 +231,13 @@ class AuthenticationService:
                         raise LifecycleIntegrityError(
                             "account recovery identity is unavailable"
                         )
-                    if (
-                        recovery.verification_required
-                        and recovery.verified_email is None
-                    ):
+                    if recovery.verification_required and recovery.verified_at is None:
                         verified = False
+                    # Recheck the address after locking the account against changes.
+                    if verified:
+                        owner = accounts.get_by_email(email)
+                        verified = owner is not None and owner.id == account.id
                 if account is None or account.status != "active" or not verified:
-                    self._throttle.record_failure(client_ip, username, reservation)
-                    completed = True
                     raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE)
 
                 if self._needs_rehash(account.password_hash):
@@ -236,12 +250,14 @@ class AuthenticationService:
                     account.id
                 )
                 uow.commit()
-            self._throttle.record_success(client_ip, username, reservation)
-            completed = True
+        except AuthenticationError:
+            self._throttle.record_failure(client_ip, email, reservation)
+            raise
+        else:
+            self._throttle.record_success(client_ip, email, reservation)
             return issued
         finally:
-            if not completed:
-                self._throttle.release(reservation)
+            self._throttle.release(reservation)
 
     def authenticate(self, token: str) -> Principal | None:
         """Resolve an active session token to its Account/User principal."""
@@ -294,6 +310,10 @@ class AuthenticationService:
                 raise AuthenticationError("current password is incorrect")
             if accounts.set_password_hash(account.id, self._hasher()(new)) is None:
                 raise AuthenticationError("current password is incorrect")
+            if self._proofs_factory is not None:
+                self._proofs_factory(uow).supersede_for_account(
+                    account.id, ProofPurpose.VERIFY_EMAIL
+                )
             self._session_operations(self._sessions(uow)).revoke_account(account.id)
             uow.commit()
 
