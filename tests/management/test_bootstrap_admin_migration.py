@@ -61,7 +61,7 @@ def test_seed_creates_complete_loginable_admin_and_preserves_later_changes(
         assert (
             client.post(
                 "/api/v1/sessions",
-                json={"username": username, "password": "SeedAdmin!123"},
+                json={"email": f"{username}@example.test", "password": "SeedAdmin!123"},
             ).status_code
             == 200
         )
@@ -228,6 +228,10 @@ def test_runner_seeds_both_founders_and_preserves_existing_records(
             )
             assert client.get("/api/v1/sessions/current").json()["role"] == "admin"
     with psycopg.connect(founder_database_url) as conn:
+        ordinary_account = conn.execute(
+            "INSERT INTO operational.accounts (username,password_hash) "
+            "VALUES ('kHaLeD','ordinary-hash') RETURNING id"
+        ).fetchone()[0]
         changed = hash_password(Password("ChangedFounder!123"))
         conn.execute(
             "UPDATE operational.accounts SET password_hash=%s,status='disabled' WHERE username=%s",
@@ -249,6 +253,10 @@ def test_runner_seeds_both_founders_and_preserves_existing_records(
             (list(names),),
         ).fetchall()
         assert after == before
+        assert conn.execute(
+            "SELECT role,password_hash FROM operational.accounts WHERE id=%s",
+            (ordinary_account,),
+        ).fetchone() == ("user", "ordinary-hash")
 
 
 def test_runner_adopts_existing_admins_from_legacy_configuration(

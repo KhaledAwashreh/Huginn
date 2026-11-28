@@ -2118,11 +2118,9 @@ export interface components {
         /** LoginRequest */
         LoginRequest: {
             /** Email */
-            email?: string | null;
+            email: string;
             /** Password */
             password: string;
-            /** Username */
-            username?: string | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -3154,8 +3152,6 @@ export interface components {
             phone_number: string;
             /** Timezone */
             timezone?: string | null;
-            /** Username */
-            username?: string | null;
         };
         /** SingleDiscoveryConfigurationRequest */
         SingleDiscoveryConfigurationRequest: {

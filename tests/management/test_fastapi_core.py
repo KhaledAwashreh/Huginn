@@ -107,7 +107,7 @@ def test_login_sets_cookie_and_returns_csrf_once():
     with TestClient(create_app(config, authentication_service=auth)) as client:
         response = client.post(
             "/api/v1/sessions",
-            json={"username": "alice", "password": "password-secret"},
+            json={"email": "alice@example.test", "password": "password-secret"},
         )
 
     assert response.status_code == 200
@@ -121,7 +121,7 @@ def test_login_sets_cookie_and_returns_csrf_once():
     assert "SameSite=Strict" in cookie and "Max-Age=43200" in cookie
     assert auth.login_calls == [
         {
-            "username": "alice",
+            "email": "alice@example.test",
             "password": "password-secret",
             "client_ip": "testclient",
         }
@@ -134,12 +134,33 @@ def test_login_validation_is_native_and_does_not_echo_password():
     ) as client:
         response = client.post(
             "/api/v1/sessions",
-            json={"username": "alice", "password": "secret-sentinel", "extra": 1},
+            json={
+                "email": "alice@example.test",
+                "password": "secret-sentinel",
+                "extra": 1,
+            },
         )
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body"]
     assert "secret-sentinel" not in response.text
     assert "input" not in response.text
+
+
+def test_login_rejects_username_before_attempting_credentials():
+    auth = FakeAuthentication()
+    with TestClient(
+        create_app(
+            ManagementConfig("unused", environment="test"), authentication_service=auth
+        )
+    ) as client:
+        response = client.post(
+            "/api/v1/sessions",
+            json={"username": "alice", "password": "secret-sentinel"},
+        )
+
+    assert response.status_code == 422
+    assert "secret-sentinel" not in response.text
+    assert auth.login_calls == []
 
 
 def test_logout_checks_csrf_and_revokes_through_authentication_service():

@@ -2807,36 +2807,18 @@
         "additionalProperties": false,
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "maxLength": 254,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "maxLength": 254,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
           },
           "password": {
             "title": "Password",
             "type": "string"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
           }
         },
         "required": [
+          "email",
           "password"
         ],
         "title": "LoginRequest",
@@ -5350,18 +5332,6 @@
               }
             ],
             "title": "Timezone"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
           }
         },
         "required": [

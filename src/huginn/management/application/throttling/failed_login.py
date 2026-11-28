@@ -4,11 +4,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from threading import RLock
-from typing import Literal
 
 from huginn.management.application.errors.errors import RateLimitError
 
-type _LoginKey = tuple[str, str, Literal["username", "email"]]
+type _LoginKey = tuple[str, str]
 
 
 @dataclass(eq=False)
@@ -28,7 +27,7 @@ class LoginReservation:
 
 
 class FailedLoginThrottle:
-    """Count failures by client IP and normalized sign-in identifier.
+    """Count failures by client IP and normalized account email.
 
     State is process-local, so this adapter is intended for one process until a
     shared store is configured.
@@ -50,12 +49,8 @@ class FailedLoginThrottle:
         self._lock = RLock()
 
     @staticmethod
-    def _key(
-        client_ip: str,
-        identifier: str,
-        namespace: Literal["username", "email"] = "username",
-    ) -> _LoginKey:
-        return client_ip.strip(), identifier.strip().lower(), namespace
+    def _key(client_ip: str, email: str) -> _LoginKey:
+        return client_ip.strip(), email.strip().lower()
 
     def _current(self, key: _LoginKey, now: datetime) -> _Window | None:
         if now.tzinfo is None or now.utcoffset() is None:
@@ -69,16 +64,10 @@ class FailedLoginThrottle:
             return None
         return state
 
-    def reserve(
-        self,
-        client_ip: str,
-        identifier: str,
-        *,
-        namespace: Literal["username", "email"] = "username",
-    ) -> LoginReservation:
+    def reserve(self, client_ip: str, email: str) -> LoginReservation:
         """Atomically reserve one attempt before password verification."""
         with self._lock:
-            key = self._key(client_ip, identifier, namespace)
+            key = self._key(client_ip, email)
             now = self._clock()
             state = self._current(key, now)
             if state is None:
@@ -90,21 +79,21 @@ class FailedLoginThrottle:
             state.reservations.add(token)
             return LoginReservation(key, state, token)
 
-    def is_limited(self, client_ip: str, username: str) -> bool:
+    def is_limited(self, client_ip: str, email: str) -> bool:
         with self._lock:
-            state = self._current(self._key(client_ip, username), self._clock())
+            state = self._current(self._key(client_ip, email), self._clock())
             return state is not None and (
                 state.failures + len(state.reservations) >= self._max_failures
             )
 
-    def check(self, client_ip: str, username: str) -> None:
-        if self.is_limited(client_ip, username):
+    def check(self, client_ip: str, email: str) -> None:
+        if self.is_limited(client_ip, email):
             raise RateLimitError("login attempts are temporarily limited")
 
     def record_failure(
         self,
         client_ip: str,
-        username: str,
+        email: str,
         reservation: LoginReservation | None = None,
     ) -> None:
         with self._lock:
@@ -113,7 +102,7 @@ class FailedLoginThrottle:
                 if state is not None:
                     state.failures += 1
                 return
-            key = self._key(client_ip, username)
+            key = self._key(client_ip, email)
             now = self._clock()
             state = self._current(key, now)
             if state is None:
@@ -124,12 +113,12 @@ class FailedLoginThrottle:
     def record_success(
         self,
         client_ip: str,
-        username: str,
+        email: str,
         reservation: LoginReservation | None = None,
     ) -> None:
         with self._lock:
             if reservation is None:
-                self._windows.pop(self._key(client_ip, username), None)
+                self._windows.pop(self._key(client_ip, email), None)
                 return
             state = self._take_reservation(reservation)
             if state is not None:

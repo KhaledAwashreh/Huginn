@@ -75,7 +75,7 @@ def signup(
 ) -> LifecycleReceiptResponse:
     result = dependencies.signup_service.execute(
         SignupApplicationRequest(
-            username=body.username,
+            username=None,
             password=body.password,
             first_name=body.first_name,
             last_name=body.last_name,

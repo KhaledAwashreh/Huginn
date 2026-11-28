@@ -92,10 +92,14 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
     management_database_url,
 ):
     username = f"Login-race-{uuid4()}"
+    email = f"{username.lower()}@example.test"
     proof_id = uuid4()
     with psycopg.connect(management_database_url) as connection:
         account = PostgresAccountRepository(PsycopgDatabaseSession(connection)).create(
             NewAccount(username, "old-hash")
+        )
+        PostgresUserRepository(PsycopgDatabaseSession(connection)).create(
+            NewUser(account.id, "Ada", "Lovelace", email, "+12025550123", "US", "UTC")
         )
         PostgresAccountRecoveryIdentityRepository(
             PsycopgDatabaseSession(connection)
@@ -166,7 +170,7 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
     def run_login():
         try:
             login.login(
-                username=username,
+                email=email,
                 password="long enough password",
                 client_ip="192.0.2.1",
             )
@@ -221,6 +225,9 @@ def test_live_login_row_lock_serializes_password_reset_and_session_revocation(
             connection.execute(
                 "DELETE FROM operational.account_recovery_identity WHERE account_id = %s",
                 (account.id,),
+            )
+            connection.execute(
+                "DELETE FROM operational.users WHERE account_id = %s", (account.id,)
             )
             connection.execute(
                 "DELETE FROM operational.accounts WHERE id = %s", (account.id,)

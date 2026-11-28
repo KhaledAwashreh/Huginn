@@ -22,23 +22,22 @@ def _settings(database_url):
     )
 
 
-def _signup(username):
+def _signup(email_stem):
     return {
-        "username": username,
         "password": "SignUp!12345",
         "first_name": "Ada",
         "last_name": "Lovelace",
-        "email": f"{username.lower()}@example.test",
+        "email": f"{email_stem.lower()}@example.test",
         "phone_number": "+12025550123",
         "country_of_residence": "US",
     }
 
 
-def _message(config, username, purpose):
+def _message(config, email, purpose):
     with psycopg.connect(config.database_url) as connection:
         payload = connection.execute(
-            "SELECT o.encrypted_payload FROM operational.lifecycle_mail_outbox o JOIN operational.accounts a ON a.id=o.account_id WHERE lower(a.username)=lower(%s) AND o.purpose=%s ORDER BY o.created_at DESC LIMIT 1",
-            (username, purpose),
+            "SELECT o.encrypted_payload FROM operational.lifecycle_mail_outbox o JOIN operational.users u ON u.account_id=o.account_id WHERE u.email=%s AND o.purpose=%s ORDER BY o.created_at DESC LIMIT 1",
+            (email, purpose),
         ).fetchone()[0]
     return EncryptedProofCipher(config.lifecycle_proof_key).decrypt(bytes(payload))
 
@@ -58,7 +57,7 @@ def test_public_signup_verification_login_contact_change_and_reset(
                 "/api/v1/sessions",
                 json={"username": username, "password": "SignUp!12345"},
             ).status_code
-            == 401
+            == 422
         )
         assert (
             client.post(
@@ -66,7 +65,7 @@ def test_public_signup_verification_login_contact_change_and_reset(
             ).status_code
             == 401
         )
-        message = _message(config, username, "verify_email")
+        message = _message(config, email, "verify_email")
         assert (
             client.get(
                 "/api/v1/email-verifications", params={"token": message.token}
@@ -112,7 +111,7 @@ def test_public_signup_verification_login_contact_change_and_reset(
             client.post("/api/v1/password-resets", json={"email": email}).status_code
             == 202
         )
-        reset = _message(config, username, "reset_password")
+        reset = _message(config, email, "reset_password")
         assert reset.recipient == _signup(username)["email"]
         assert (
             client.post(
@@ -141,11 +140,16 @@ def test_public_signup_verification_login_contact_change_and_reset(
         )
 
 
-def test_signup_accepts_email_without_a_username(management_database_url):
+def test_signup_generates_an_internal_handle_and_rejects_a_supplied_username(
+    management_database_url,
+):
     config = _settings(management_database_url)
     payload = _signup(f"Email-{uuid4()}")
-    del payload["username"]
     with TestClient(create_app(config), client=("192.0.2.24", 54321)) as client:
+        rejected = client.post(
+            "/api/v1/accounts", json=payload | {"username": "huginn-founder-primary"}
+        )
+        assert rejected.status_code == 422
         response = client.post("/api/v1/accounts", json=payload)
         assert response.status_code == 202
     with psycopg.connect(management_database_url) as connection:
@@ -174,7 +178,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
         create_app(config, clock=lambda: now), client=("192.0.2.25", 54321)
     ) as client:
         assert client.post("/api/v1/accounts", json=signup).status_code == 202
-        initial = _message(config, username, "verify_email")
+        initial = _message(config, current_email, "verify_email")
         assert (
             client.post(
                 "/api/v1/email-verifications", json={"token": initial.token}
@@ -193,7 +197,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
             "email_verification_required": True,
             "email_verified": True,
         }
-        assert _message(config, username, "verify_email") == initial
+        assert _message(config, current_email, "verify_email") == initial
         now += timedelta(minutes=5)
 
         assert (
@@ -220,9 +224,9 @@ def test_account_email_changes_only_after_verification(management_database_url):
             ).status_code
             == 202
         )
-        recovery = _message(config, username, "reset_password")
+        recovery = _message(config, current_email, "reset_password")
         assert recovery.recipient == current_email
-        verification = _message(config, username, "verify_email")
+        verification = _message(config, current_email, "verify_email")
         assert verification.recipient == replacement
         assert (
             client.post(
@@ -255,7 +259,7 @@ def test_account_email_changes_only_after_verification(management_database_url):
             ).status_code
             == 202
         )
-        obsolete = _message(config, username, "verify_email")
+        obsolete = _message(config, replacement, "verify_email")
         assert (
             client.patch(
                 "/api/v1/me/password",
@@ -435,7 +439,7 @@ def test_authenticated_initial_enrollment_is_csrf_protected_and_snapshot_bound(
             ).status_code
             == 202
         )
-        message = _message(config, username, "verify_email")
+        message = _message(config, "trusted-original@example.test", "verify_email")
         assert (
             client.patch(
                 "/api/v1/me",

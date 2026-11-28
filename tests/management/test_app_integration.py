@@ -159,7 +159,8 @@ def test_live_login_csrf_logout_and_rejected_token_replay(management_database_ur
 
     try:
         login = client.post(
-            "/api/v1/sessions", json={"username": username, "password": password}
+            "/api/v1/sessions",
+            json={"email": f"{username}@example.test", "password": password},
         )
         assert login.status_code == 200
         csrf_token = login.json()["csrf_token"]
@@ -252,13 +253,13 @@ def test_live_password_change_revokes_all_account_sessions(management_database_u
     try:
         first_login = client.post(
             "/api/v1/sessions",
-            json={"username": username, "password": old_password},
+            json={"email": f"{username}@example.test", "password": old_password},
         )
         first_csrf = first_login.json()["csrf_token"]
         first_token = client.cookies.get("huginn_management_session")
         second_login = client.post(
             "/api/v1/sessions",
-            json={"username": username, "password": old_password},
+            json={"email": f"{username}@example.test", "password": old_password},
         )
         second_csrf = second_login.json()["csrf_token"]
         assert first_login.status_code == second_login.status_code == 200
@@ -290,14 +291,14 @@ def test_live_password_change_revokes_all_account_sessions(management_database_u
         assert (
             client.post(
                 "/api/v1/sessions",
-                json={"username": username, "password": old_password},
+                json={"email": f"{username}@example.test", "password": old_password},
             ).status_code
             == 401
         )
         assert (
             client.post(
                 "/api/v1/sessions",
-                json={"username": username, "password": new_password},
+                json={"email": f"{username}@example.test", "password": new_password},
             ).status_code
             == 200
         )
@@ -361,16 +362,16 @@ def test_live_two_user_management_crud_end_to_end(management_database_url):
     csrf_tokens = []
     try:
         with psycopg.connect(management_database_url) as connection:
-            usernames = [
+            emails = [
                 connection.execute(
-                    "SELECT username FROM operational.accounts WHERE id=%s",
-                    (identity.account_id,),
+                    "SELECT email FROM operational.users WHERE id=%s",
+                    (identity.user_id,),
                 ).fetchone()[0]
                 for identity in identities
             ]
-        for client, username in zip(clients, usernames, strict=True):
+        for client, email in zip(clients, emails, strict=True):
             login = client.post(
-                "/api/v1/sessions", json={"username": username, "password": password}
+                "/api/v1/sessions", json={"email": email, "password": password}
             )
             assert login.status_code == 200
             csrf_tokens.append(login.json()["csrf_token"])

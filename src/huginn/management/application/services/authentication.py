@@ -10,12 +10,8 @@ from huginn.management.application.authentication_policy import (
     GENERIC_AUTHENTICATION_FAILURE,
     SESSION_TTL_SECONDS,
 )
-from huginn.management.application.errors.errors import (
-    AuthenticationError,
-    RateLimitError,
-)
+from huginn.management.application.errors.errors import AuthenticationError
 from huginn.management.application.errors.lifecycle import LifecycleIntegrityError
-from huginn.management.domain.entities.account import Account
 from huginn.management.domain.entities.session import Session
 from huginn.management.domain.errors.errors import ValidationDomainError
 from huginn.management.domain.value_objects.common import Principal
@@ -193,63 +189,36 @@ class AuthenticationService:
             ),
         )
 
-    def _account_for_email(self, email: str) -> Account | None:
-        with self._uow_factory() as uow:
-            return self._accounts(uow).get_by_email(email)
-
     def login(
         self,
         *,
-        username: str | None = None,
-        email: str | None = None,
+        email: str,
         password: str,
         client_ip: str,
     ) -> IssuedSession:
         """Verify credentials and issue a new session in one unit of work."""
-        if username is not None and email is None:
-            login_key = username
-        elif email is not None and username is None:
-            email = email.strip().lower()
-            login_key = email
-        else:
-            raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE)
-        first = (
-            self._throttle.reserve(client_ip, login_key, namespace="email")
-            if email is not None
-            else self._throttle.reserve(client_ip, login_key)
-        )
-        reservations = [(login_key, first)]
+        email = email.strip().lower()
+        reservation = self._throttle.reserve(client_ip, email)
         try:
             try:
                 secret = Password(password)
             except (TypeError, ValueError) as exc:
                 raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE) from exc
 
-            candidate = self._account_for_email(email) if email is not None else None
-            if candidate is not None:
-                # Limit the submitted email before lookup and share the account's
-                # username budget until username sign-in is retired.
-                try:
-                    reservation = self._throttle.reserve(client_ip, candidate.username)
-                except RateLimitError as exc:
-                    raise AuthenticationError(GENERIC_AUTHENTICATION_FAILURE) from exc
-                reservations.append((candidate.username, reservation))
-
             with self._uow_factory() as uow:
                 accounts = self._accounts(uow)
-                if email is None:
-                    account = accounts.get_by_normalized_username_for_update(login_key)
-                elif candidate is not None:
-                    account = accounts.get_by_id_for_update(candidate.id)
-                else:
-                    account = None
+                candidate = accounts.get_by_email(email)
+                account = (
+                    accounts.get_by_id_for_update(candidate.id)
+                    if candidate is not None
+                    else None
+                )
                 encoded_hash = (
                     account.password_hash
                     if account is not None and account.status == "active"
                     else self._dummy_password_hash
                 )
                 verified = self._verify_password(secret, encoded_hash)
-                recovery = None
                 if account is not None and account.status == "active":
                     if self._recovery_identities_factory is None:
                         raise LifecycleIntegrityError(
@@ -265,7 +234,7 @@ class AuthenticationService:
                     if recovery.verification_required and recovery.verified_at is None:
                         verified = False
                     # Recheck the address after locking the account against changes.
-                    if email is not None and verified:
+                    if verified:
                         owner = accounts.get_by_email(email)
                         verified = owner is not None and owner.id == account.id
                 if account is None or account.status != "active" or not verified:
@@ -282,16 +251,13 @@ class AuthenticationService:
                 )
                 uow.commit()
         except AuthenticationError:
-            for key, reservation in reservations:
-                self._throttle.record_failure(client_ip, key, reservation)
+            self._throttle.record_failure(client_ip, email, reservation)
             raise
         else:
-            for key, reservation in reservations:
-                self._throttle.record_success(client_ip, key, reservation)
+            self._throttle.record_success(client_ip, email, reservation)
             return issued
         finally:
-            for _, reservation in reservations:
-                self._throttle.release(reservation)
+            self._throttle.release(reservation)
 
     def authenticate(self, token: str) -> Principal | None:
         """Resolve an active session token to its Account/User principal."""

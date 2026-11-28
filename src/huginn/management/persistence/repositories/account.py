@@ -51,14 +51,6 @@ class PostgresAccountRepository(PostgresIdentityRepository, AccountRepository):
         )
         return self._map(row) if row else None
 
-    def get_by_normalized_username_for_update(self, username: str) -> Account | None:
-        row = self._one(
-            f"SELECT {self._columns} FROM operational.accounts "
-            "WHERE lower(username) = lower(%s) FOR UPDATE",
-            (username.strip(),),
-        )
-        return self._map(row) if row else None
-
     def create(self, account: NewAccount) -> Account:
         try:
             row = self._write(

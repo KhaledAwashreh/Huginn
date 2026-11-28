@@ -286,10 +286,10 @@ The SQL data migration is `db/schema/operational-bootstrap-admin.sql`. The trust
 runner validates both configured identities before connecting and hashes both
 passwords with scrypt. It applies the migration for both in one transaction, so a
 collision on the second founder rolls back the first new identity. Existing admins
-retain passwords, disabled state, recovery settings and profile edits. If a
-bootstrap selector matches an ordinary account or matches multiple records, the
-seed stops. Resolve the ownership explicitly before rerunning. Weekly mail
-enrollment is separate.
+retain passwords, disabled state, recovery settings and profile edits. The seed
+checks the fixed founder handle first and uses the previous selector if the fixed
+handle is absent. If the selected account is an ordinary user, the seed stops so
+an operator can resolve ownership. Weekly mail enrollment is separate.
 
 On an existing compatible database, running the migration requires no direct SQL:
 

@@ -116,13 +116,15 @@ Internal imports use the layered paths directly, with no legacy aliases.
 
 | Entity | Owns | Key relationships |
 | --- | --- | --- |
-| Account | Username, password hash, status | UUID primary key; username has named uniqueness on `lower(username)` |
+| Account | Internal username, password hash, status | UUID primary key; username has named uniqueness on `lower(username)` |
 | User | Personal and contact data | UUID primary key; unique, required `account_id` foreign key |
 | Business | Business profile and configuration ownership | UUID primary key; unique, required `owner_user_id` foreign key |
 | BusinessRecommendationPreferences | Repeat interval | `business_id` primary/foreign key; positive interval, default 30 days |
 | ProfessionalProfile | Professional summary and collections | UUID primary key; unique, required `user_id` foreign key |
 
-Account status is `active` or `disabled` and defaults to `active`. Usernames
+Users sign in with their account email. The username remains an internal account
+handle for provisioning. Account status is `active` or `disabled` and defaults
+to `active`. Usernames
 must be nonblank and have no leading or trailing whitespace; storage preserves
 their spelling, and PostgreSQL's `lower(username)` index supplies
 case-insensitive uniqueness under the database collation. The database does

@@ -297,11 +297,11 @@ as their headline. Replace placeholder personal details through the profile UI.
 
 Compose applies this seed in a one-shot service before starting application services,
 for fresh and existing compatible volumes. New Account, User, ProfessionalProfile
-and trusted recovery-identity rows are created in one transaction. Reruns preserve
-existing admin credentials, disablement and profile/recovery state; a pre-existing
-ordinary username or email collision fails instead of granting that user admin
-access. No hardcoded password, verified email claim or recurring password reset is
-introduced. See [Compose administration](../../docs/docker-compose.md#administration-and-data).
+and trusted recovery-identity rows are created in one transaction. Reruns look up
+the fixed founder handle first and use the legacy selector only if that handle
+is absent. The selected account must already be an administrator. Reruns preserve
+its password, status, profile, and verification state. A new founder requires a
+unique email. See [Compose administration](../../docs/docker-compose.md#administration-and-data).
 
 ## Initial EU-Startups collection window
 

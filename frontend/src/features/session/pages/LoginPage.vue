@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
@@ -12,32 +12,21 @@ import { useSession } from '../composables/useSession';
 const router = useRouter();
 const route = useRoute();
 const session = useSession();
-const emailMode = computed(() => route.query.method !== 'username');
-const identifierId = computed(() => (emailMode.value ? 'login-email' : 'login-username'));
-const draft = reactive({ identifier: '', password: '' });
+const draft = reactive({ email: '', password: '' });
 const pending = ref(false);
 const message = ref('');
-watch(emailMode, () => {
-  draft.identifier = '';
-  draft.password = '';
-  message.value = '';
-});
 async function submit(): Promise<void> {
   if (pending.value) return;
   pending.value = true;
   message.value = '';
   try {
-    const identifier = draft.identifier.trim();
-    await session.login({
-      ...(emailMode.value ? { email: identifier } : { username: identifier }),
-      password: draft.password,
-    });
+    await session.login({ email: draft.email.trim(), password: draft.password });
     await router.replace(validateReturnPath(route.query.return));
   } catch (error) {
     message.value =
       error instanceof ApiError
         ? error.status === 401
-          ? `Unable to sign in. Check your ${emailMode.value ? 'email' : 'username'} and password. If you just created an account, verify your email first.`
+          ? 'Unable to sign in. Check your email and password. If you just created an account, verify your email first.'
           : error.message
         : 'Sign in could not be completed. Check your connection and try again.';
   } finally {
@@ -55,11 +44,11 @@ async function submit(): Promise<void> {
       <p class="muted">Sign in to your workspace.</p>
       <form class="form-stack" @submit.prevent="submit">
         <div class="field-group">
-          <label :for="identifierId">{{ emailMode ? 'Email' : 'Username' }}</label>
+          <label for="login-email">Email</label>
           <InputText
-            :id="identifierId"
-            v-model="draft.identifier"
-            :type="emailMode ? 'email' : 'text'"
+            id="login-email"
+            v-model="draft.email"
+            type="email"
             autocomplete="username"
             required
             :disabled="pending"
@@ -84,16 +73,6 @@ async function submit(): Promise<void> {
         <FieldFeedback id="login-error" :message="message" />
         <Button type="submit" label="Sign in" :loading="pending" :disabled="pending" />
       </form>
-      <p>
-        <RouterLink
-          :to="{
-            path: '/login',
-            query: { ...route.query, method: emailMode ? 'username' : undefined },
-          }"
-        >
-          {{ emailMode ? 'Sign in with username' : 'Sign in with email' }}
-        </RouterLink>
-      </p>
       <p><RouterLink to="/create-account">Create account</RouterLink></p>
       <p><RouterLink to="/forgot-password">Forgot password</RouterLink></p>
     </section>

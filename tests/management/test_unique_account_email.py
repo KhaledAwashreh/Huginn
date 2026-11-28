@@ -240,9 +240,13 @@ def test_public_duplicate_email_and_contact_conflict_are_safe(management_databas
             json=second_body | {"email": f" {first_body['email'].upper()} "},
         )
         assert duplicate.status_code == 202 and duplicate.json() == receipt.json()
-        assert account(management_database_url, second) is None
+        with psycopg.connect(management_database_url) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM operational.users WHERE lower(email) = ANY(%s)",
+                ([first_body["email"], second_body["email"]],),
+            ).fetchone() == (1,)
         assert client.post("/api/v1/accounts", json=second_body).status_code == 202
-        token = _message(config, first, "verify_email").token
+        token = _message(config, first_body["email"], "verify_email").token
         assert (
             client.post(
                 "/api/v1/email-verifications", json={"token": token}
@@ -291,14 +295,18 @@ def test_trusted_unverified_contact_is_not_forgot_destination(management_databas
             unknown.status_code == known.status_code == 202
             and known.json() == unknown.json()
         )
-        other = str(uuid4())
+        other = _signup(str(uuid4()))
         assert (
             client.post(
-                "/api/v1/accounts", json=_signup(other) | {"email": email.upper()}
+                "/api/v1/accounts", json=other | {"email": email.upper()}
             ).status_code
             == 202
         )
-        assert account(management_database_url, other) is None
+        with psycopg.connect(management_database_url) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM operational.users WHERE lower(email) = ANY(%s)",
+                ([email, other["email"]],),
+            ).fetchone() == (1,)
     with psycopg.connect(management_database_url) as conn:
         account_id = account(management_database_url, username)[0]
         assert (

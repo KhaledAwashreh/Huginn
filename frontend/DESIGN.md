@@ -52,9 +52,9 @@ UI without a backend stays visible but disabled rather than pretending to work.
 
 Every page has one h1. Navigation changes focus to that heading; the shell's
 skip link reaches main content. Visible focus rings, visible form labels,
-username/current-password autocomplete, native paste and keyboard controls
+credential autocomplete, native paste and keyboard controls
 support authentication. Pending buttons prevent duplicate submission. Errors
-use alert feedback. Sign-in failure preserves the username and clears the password.
+use alert feedback. Sign-in failure preserves the email and clears the password.
 
 Use PageHeader, FieldFeedback, LoadingState, EmptyState, ErrorState and StatusLabel
 for shared states. `useDirtyDraft` keeps background refresh separate from edits,

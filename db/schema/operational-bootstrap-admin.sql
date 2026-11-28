@@ -20,15 +20,16 @@ BEGIN
     END IF;
 
     PERFORM pg_advisory_xact_lock(hashtext('huginn.bootstrap_admin'));
-    BEGIN
-        SELECT a.id, a.role INTO STRICT v_account_id, existing_role
+    SELECT a.id, a.role INTO v_account_id, existing_role
+      FROM operational.accounts a
+      WHERE lower(a.username) = lower(seed->>'username')
+      FOR UPDATE;
+    IF NOT FOUND AND seed->>'legacy_username' IS NOT NULL THEN
+        SELECT a.id, a.role INTO v_account_id, existing_role
           FROM operational.accounts a
-          WHERE lower(a.username) IN (lower(seed->>'username'), lower(seed->>'legacy_username'))
+          WHERE lower(a.username) = lower(seed->>'legacy_username')
           FOR UPDATE;
-    EXCEPTION
-        WHEN no_data_found THEN v_account_id := NULL;
-        WHEN too_many_rows THEN RAISE EXCEPTION 'Multiple records match the bootstrap identity';
-    END;
+    END IF;
     IF v_account_id IS NOT NULL THEN
         IF existing_role <> 'admin' THEN
             RAISE EXCEPTION 'Bootstrap identity belongs to a non-admin account; refusing promotion';
