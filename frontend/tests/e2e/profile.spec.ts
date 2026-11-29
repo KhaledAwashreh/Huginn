@@ -118,6 +118,19 @@ test('the minimal profile saves business, service and ICP together and reuses th
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
+    const [business, name, email] = await Promise.all([
+      page.getByLabel('Business name').boundingBox(),
+      page.getByLabel('Your name').boundingBox(),
+      accountEmail.boundingBox(),
+    ]);
+    expect(business?.width).toBe(name?.width);
+    expect(name?.height).toBe(email?.height);
+    if (width === 1280) {
+      expect(name?.y).toBe(email?.y);
+    } else {
+      expect(name?.x).toBe(email?.x);
+      expect(name?.width).toBe(email?.width);
+    }
     await page.screenshot({ path: `test-results/profile-${width}.png`, fullPage: true });
   }
   expect(
