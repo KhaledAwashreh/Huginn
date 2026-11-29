@@ -602,6 +602,7 @@ test('keeps an email assessment historical while confirming an unrelated repeat 
     expect(
       await page.locator(`[data-assessment-revision-id="${repeat.assessment?.id}"]`).isVisible(),
     ).toBe(true);
+    repeatPresentedAt = expectedRepeatPresentedAt;
     await route.fulfill({
       json: {
         recommendation_id: repeat.id,
@@ -611,7 +612,6 @@ test('keeps an email assessment historical while confirming an unrelated repeat 
         cooldown_expires_at: '2026-12-15T11:30:00Z',
       },
     });
-    repeatPresentedAt = expectedRepeatPresentedAt;
   });
   await page.route('**/api/v1/recommendations/*/save', async (route) => {
     const recommendationId = new URL(route.request().url()).pathname.split('/').at(-2);
@@ -628,6 +628,8 @@ test('keeps an email assessment historical while confirming an unrelated repeat 
   await page.getByLabel('Password', { exact: true }).fill('browser-only-correct-horse-battery');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Recommendations', exact: true })).toBeVisible();
+  // Finish loading the empty list before the email view exposes an offer.
+  await expect(page.getByText('No recommendations match this view yet.')).toBeVisible();
   showUnrelated = true;
   await page.goto(
     `/recommendations?recommendation_id=${linked.id}&assessment_revision_id=${oldRevisionId}`,
