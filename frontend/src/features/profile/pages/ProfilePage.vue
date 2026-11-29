@@ -206,7 +206,7 @@ function fieldError(field: string) {
           </div>
         </div>
         <div class="profile-fields">
-          <div class="field full">
+          <div class="field first-column">
             <label for="business-name">Business name <span>(required)</span></label>
             <InputText
               id="business-name"
@@ -224,7 +224,7 @@ function fieldError(field: string) {
               >{{ fieldError('business_name') }}</small
             >
           </div>
-          <div class="field">
+          <div class="field first-column">
             <label for="your-name">Your name <span>(required)</span></label>
             <InputText
               id="your-name"
@@ -435,8 +435,12 @@ h3 {
 }
 .field {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   min-width: 0;
+}
+.first-column {
+  grid-column: 1;
 }
 .full {
   grid-column: 1/-1;
