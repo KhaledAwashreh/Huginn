@@ -21,3 +21,8 @@ output "instance_profile_attachment_required" {
   description = "True until the operator attaches the created SSM profile to the existing instance."
   value       = local.attached_profile == ""
 }
+
+output "yc_algolia_secret_arn" {
+  description = "Set HUGINN_YC_ALGOLIA_SECRET_ARN to this full ARN when the YC secret is enabled."
+  value       = one(aws_secretsmanager_secret.yc_algolia[*].arn)
+}

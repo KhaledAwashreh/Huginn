@@ -6,6 +6,12 @@ mock_provider "aws" {
       arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
     }
   }
+
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = {
+      arn = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:huginn-deployment/yc-algolia-key-aB1cD2"
+    }
+  }
 }
 
 variables {
@@ -71,6 +77,11 @@ run "new_instance_profile_bootstrap" {
     condition     = output.instance_profile_attachment_required
     error_message = "A newly created profile must be explicitly attached by the operator."
   }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.yc_algolia) == 0 && length(aws_iam_role_policy.yc_algolia) == 0 && output.yc_algolia_secret_arn == null
+    error_message = "The YC secret and its IAM policy must be opt-in."
+  }
 }
 
 run "preserves_existing_instance_profile" {
@@ -117,6 +128,48 @@ run "retains_created_profile_after_operator_attachment" {
   assert {
     condition     = length(aws_iam_instance_profile.ssm) == 1 && length(aws_iam_role.ssm) == 1 && !output.instance_profile_attachment_required
     error_message = "Manual attachment must not make Terraform delete its own profile."
+  }
+}
+
+run "yc_secret_policy_is_scoped_to_the_existing_instance_role" {
+  command = plan
+
+  variables {
+    enable_yc_algolia_secret = true
+  }
+
+  override_data {
+    target = data.aws_instance.target
+    values = {
+      id                   = "i-0123456789abcdef0"
+      iam_instance_profile = "existing-application-profile"
+    }
+  }
+
+  override_data {
+    target = data.aws_iam_instance_profile.existing[0]
+    values = {
+      role_name = "existing-application-role"
+    }
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.yc_algolia[0].role == "existing-application-role"
+    error_message = "The YC secret policy must be attached to the EC2 instance role."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.yc_algolia[0].policy).Statement == jsondecode(jsonencode([{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
+      Resource = output.yc_algolia_secret_arn
+    }]))
+    error_message = "The instance role may only read and update the single YC secret ARN."
+  }
+
+  assert {
+    condition     = output.yc_algolia_secret_arn == "arn:aws:secretsmanager:eu-north-1:123456789012:secret:huginn-deployment/yc-algolia-key-aB1cD2"
+    error_message = "The output must use the complete Secrets Manager ARN."
   }
 }
 

@@ -43,7 +43,7 @@ def test_yc_directory_adapter_explicitly_implements_api_source_port():
 
 
 def test_yc_directory_adapter_source_and_mechanism_unchanged():
-    adapter = yc.YcDirectoryAdapter(algolia=_FakeAlgoliaConnector(batches=[]))
+    adapter = yc.YcDirectoryAdapter(lambda: _FakeAlgoliaConnector(batches=[]))
     assert adapter.source == "yc"
     assert adapter.mechanism == "api"
 
@@ -58,7 +58,7 @@ def test_fetch_returns_one_record_per_hit_across_batches():
         total=2,
     )
 
-    records = yc.YcDirectoryAdapter(algolia=connector).fetch()
+    records = yc.YcDirectoryAdapter(lambda: connector).fetch()
 
     stable_ids = {record.stable_id for record in records}
     assert stable_ids == {"531", "8"}
@@ -70,7 +70,7 @@ def test_fetch_payload_is_exact_raw_hit():
         batches=["Winter 2012"], hits_by_batch={"Winter 2012": [hit]}, total=1
     )
 
-    records = yc.YcDirectoryAdapter(algolia=connector).fetch()
+    records = yc.YcDirectoryAdapter(lambda: connector).fetch()
 
     assert records == [RawRecord(stable_id="8", payload=hit)]
 
@@ -81,7 +81,7 @@ def test_fetch_stable_id_uses_id_not_object_id():
         batches=["Summer 2026"], hits_by_batch={"Summer 2026": [hit]}, total=1
     )
 
-    records = yc.YcDirectoryAdapter(algolia=connector).fetch()
+    records = yc.YcDirectoryAdapter(lambda: connector).fetch()
 
     assert records[0].stable_id == "531"
 
@@ -89,7 +89,7 @@ def test_fetch_stable_id_uses_id_not_object_id():
 def test_fetch_returns_empty_list_when_no_batches_discovered():
     connector = _FakeAlgoliaConnector(batches=[], total=0)
 
-    assert yc.YcDirectoryAdapter(algolia=connector).fetch() == []
+    assert yc.YcDirectoryAdapter(lambda: connector).fetch() == []
     assert connector.fetch_batch_calls == []
 
 
@@ -101,7 +101,7 @@ def test_fetch_propagates_a_genuine_batch_fetch_failure():
     )
 
     try:
-        yc.YcDirectoryAdapter(algolia=connector).fetch()
+        yc.YcDirectoryAdapter(lambda: connector).fetch()
         raise AssertionError("expected RuntimeError")
     except RuntimeError as exc:
         assert "simulated timeout" in str(exc)
@@ -115,7 +115,7 @@ def test_fetch_logs_warning_when_total_hit_count_does_not_match_records(caplog):
     )
 
     with caplog.at_level(logging.WARNING, logger=yc.logger.name):
-        yc.YcDirectoryAdapter(algolia=connector).fetch()
+        yc.YcDirectoryAdapter(lambda: connector).fetch()
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
@@ -131,7 +131,7 @@ def test_fetch_does_not_log_warning_when_total_hit_count_matches_records(caplog)
     )
 
     with caplog.at_level(logging.WARNING, logger=yc.logger.name):
-        yc.YcDirectoryAdapter(algolia=connector).fetch()
+        yc.YcDirectoryAdapter(lambda: connector).fetch()
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings == []

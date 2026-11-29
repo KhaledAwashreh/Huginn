@@ -62,10 +62,10 @@ OIDC provider have destruction protection; do not remove that protection or run
 
 ## Finish the instance setup
 
-If the instance already has an IAM profile, Terraform reads it and adds only
-`AmazonSSMManagedInstanceCore` to its existing role. It does not replace the
-profile or alter its trust/other policies. If that role is shared, the added SSM
-permission also applies to the other instances using it.
+By default, if the instance already has an IAM profile, Terraform reads it
+and adds only `AmazonSSMManagedInstanceCore` to its existing role. It does
+not replace the profile or alter its trust/other policies. If that role is
+shared, the added SSM permission also applies to the other instances using it.
 
 If `instance_profile_attachment_required` is `true`, Terraform created a profile
 for this instance but did not change its profile association. In **EC2 → select
@@ -73,6 +73,27 @@ instance → Actions → Security → Modify IAM role**, select the name printed
 `instance_profile_name` and save. This is one operation on the existing instance;
 do not create or import an `aws_instance` resource to perform it. The next plan
 retains the created profile after attachment rather than deleting it.
+
+### Enable the YC key cache
+
+Set `enable_yc_algolia_secret = true` in the private Terraform variables
+file and review the plan. Terraform creates the empty Secrets Manager secret
+and grants the EC2 role permission to read and update that one ARN. Terraform
+does not store the key or a secret version.
+
+Set `HUGINN_YC_ALGOLIA_SECRET_ARN` in the instance's Compose environment to
+the full ARN from `terraform output -raw yc_algolia_secret_arn`. The
+application uses the instance role. After restarting the collection worker
+with the updated environment, verify the SDK finds that role from inside the
+container. This command prints only the credential source, which should be
+`iam-role`.
+
+```bash
+docker compose exec -T collection-worker python -c 'import boto3; credential = boto3.Session().get_credentials(); print(credential.method if credential else "no credentials")'
+```
+
+Then run an admin YC pull and check its source result. The first successful
+preflight populates the empty secret.
 
 ### Recover from an instance profile switch
 

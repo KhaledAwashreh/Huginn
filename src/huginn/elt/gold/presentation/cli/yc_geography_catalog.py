@@ -13,8 +13,11 @@ from huginn.elt.gold.infrastructure.yc_geography_catalog_store import (
     JsonGeographyCatalogStore,
 )
 from huginn.elt.gold.services.yc_geography_catalog import refresh_yc_geography_catalog
-from huginn.elt.ingestion.adapters.yc import YC_ALGOLIA_APP_ID, YC_ALGOLIA_INDEX
 from huginn.elt.ingestion.connectors.algolia import AlgoliaConnector
+from huginn.elt.ingestion.constants.yc_directory import (
+    YC_ALGOLIA_APP_ID,
+    YC_ALGOLIA_INDEX,
+)
 
 
 def main(

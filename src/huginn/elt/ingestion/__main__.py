@@ -10,6 +10,8 @@ import logging
 import sys
 from collections.abc import Sequence
 
+import requests
+
 from huginn.config import Config, load_config
 from huginn.elt.bronze.api_ingest_store import PostgresApiIngestStore
 from huginn.elt.bronze.repositories.api_ingest_repository import (
@@ -22,7 +24,6 @@ from huginn.elt.bronze.repositories.eu_startups_enrichment_repository import (
     PostgresEuStartupsEnrichmentRepository,
 )
 from huginn.elt.gold.repositories.company_repository import PostgresCompanyRepository
-from huginn.elt.ingestion.adapters import yc
 from huginn.elt.ingestion.adapters.eu_startups import EuStartupsDiscoveryAdapter
 from huginn.elt.ingestion.adapters.eu_startups_enrichment import (
     EuStartupsEnrichmentAdapter,
@@ -32,6 +33,14 @@ from huginn.elt.ingestion.adapters.opencorporates import OpenCorporatesAdapter
 from huginn.elt.ingestion.adapters.yc import YcDirectoryAdapter
 from huginn.elt.ingestion.connectors.algolia import AlgoliaConnector
 from huginn.elt.ingestion.connectors.firebase import FirebaseConnector
+from huginn.elt.ingestion.connectors.yc_directory_credentials import (
+    fetch_published_yc_key,
+)
+from huginn.elt.ingestion.connectors.yc_secret_store import SecretsManagerYcKeyStore
+from huginn.elt.ingestion.constants.yc_directory import (
+    YC_ALGOLIA_APP_ID,
+    YC_ALGOLIA_INDEX,
+)
 from huginn.elt.ingestion.eu_startups_discovery_runner import (
     EuStartupsDiscoveryRunner,
 )
@@ -39,6 +48,7 @@ from huginn.elt.ingestion.eu_startups_enrichment_runner import (
     EuStartupsEnrichmentRunner,
 )
 from huginn.elt.ingestion.service import IngestionService
+from huginn.elt.ingestion.services.yc_key_preflight import resolve_yc_key
 from huginn.elt.materialization import build_eu_startups_materialization_stages
 from huginn.elt.stage_runner import Stage, run_stages
 from huginn.ops.job_runs import JobRunStatus, JobRunWriterPort
@@ -56,6 +66,20 @@ EU_STARTUPS_ENRICHMENT_MAX_CALLS = 50
 logger = logging.getLogger(__name__)
 
 
+def _yc_algolia(key: str) -> AlgoliaConnector:
+    return AlgoliaConnector(
+        app_id=YC_ALGOLIA_APP_ID, index=YC_ALGOLIA_INDEX, api_key=key
+    )
+
+
+def _validate_yc_key(key: str) -> bool:
+    try:
+        count = _yc_algolia(key).total_hit_count()
+    except requests.RequestException, ValueError, TypeError, KeyError:
+        return False
+    return type(count) is int and count > 0
+
+
 def build_hn_yc_sources(config: Config) -> list[YcDirectoryAdapter | HackerNewsAdapter]:
     """Construct the HN and YC adapters, wired to their real connectors.
 
@@ -66,15 +90,20 @@ def build_hn_yc_sources(config: Config) -> list[YcDirectoryAdapter | HackerNewsA
     `huginn.elt.__main__`'s pipeline entrypoint does not include it (see
     that module's own docstring).
     """
+
+    def load_algolia() -> AlgoliaConnector:
+        if config.yc_algolia_secret_arn is None:
+            return _yc_algolia(config.yc_algolia_api_key)
+        key = resolve_yc_key(
+            SecretsManagerYcKeyStore(config.yc_algolia_secret_arn),
+            fetch_published_yc_key,
+            _validate_yc_key,
+        )
+        return _yc_algolia(key)
+
     return [
         HackerNewsAdapter(firebase=FirebaseConnector()),
-        YcDirectoryAdapter(
-            algolia=AlgoliaConnector(
-                app_id=yc.YC_ALGOLIA_APP_ID,
-                index=yc.YC_ALGOLIA_INDEX,
-                api_key=config.yc_algolia_api_key,
-            )
-        ),
+        YcDirectoryAdapter(load_algolia),
     ]
 
 
