@@ -42,6 +42,10 @@ async function openSecurity() {
         },
         Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' },
         RecoveryEmailEnrollment: true,
+        GoogleSignInSettings: {
+          methods: { canClose: () => true },
+          template: '<div />',
+        },
       },
     },
   });

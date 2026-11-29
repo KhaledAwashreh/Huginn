@@ -31,6 +31,7 @@ from huginn.management.presentation.api.responses.authentication import LoginRes
 from huginn.management.presentation.api.responses.current_session import (
     CurrentSessionResponse,
 )
+from huginn.management.security.google_flow import google_flow_cookie_name
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
@@ -78,6 +79,12 @@ def create_session(
         client_ip=request.client.host if request.client else "",
     )
     _set_session_cookie(response, dependencies, issued.session_token)
+    secure = bool(dependencies.config.cookie_secure)
+    google_cookie = google_flow_cookie_name(secure)
+    if google_cookie in request.cookies:
+        response.delete_cookie(
+            google_cookie, path="/", secure=secure, httponly=True, samesite="lax"
+        )
     return LoginResponse(csrf_token=issued.csrf_token, expires_at=issued.expires_at)
 
 

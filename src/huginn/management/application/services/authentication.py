@@ -259,6 +259,55 @@ class AuthenticationService:
         finally:
             self._throttle.release(reservation)
 
+    def google_linked(self, account_id: UUID) -> bool:
+        with self._uow_factory() as uow:
+            return self._accounts(uow).has_google_subject(account_id)
+
+    def link_google(self, subject: str, email: str, session_digest: str) -> None:
+        with self._uow_factory() as uow:
+            accounts = self._accounts(uow)
+            email_owner = accounts.get_by_email(email)
+            if email_owner is None:
+                raise AuthenticationError("Google account could not be connected")
+            account = accounts.get_by_id_for_update(email_owner.id)
+            principal = self._sessions(uow).get_active_principal_by_token_digest(
+                session_digest, self._now()
+            )
+            current_owner = accounts.get_by_email(email)
+            if (
+                principal is None
+                or account is None
+                or account.status != "active"
+                or principal.account_id != account.id
+                or current_owner is None
+                or current_owner.id != account.id
+                or not accounts.link_google_subject(account.id, subject)
+            ):
+                raise AuthenticationError("Google account could not be connected")
+            uow.commit()
+
+    def login_google(self, subject: str) -> IssuedSession:
+        with self._uow_factory() as uow:
+            accounts = self._accounts(uow)
+            linked = accounts.get_by_google_subject(subject)
+            account = accounts.get_by_id_for_update(linked.id) if linked else None
+            if account is None or account.status != "active":
+                raise AuthenticationError("Google sign-in failed")
+            if self._recovery_identities_factory is None:
+                raise LifecycleIntegrityError(
+                    "account recovery identity is unavailable"
+                )
+            identity = self._recovery_identities_factory(uow).get_by_account_id(
+                account.id
+            )
+            if identity is None or (
+                identity.verification_required and identity.verified_at is None
+            ):
+                raise AuthenticationError("Google sign-in failed")
+            issued = self._session_operations(self._sessions(uow)).create(account.id)
+            uow.commit()
+            return issued
+
     def authenticate(self, token: str) -> Principal | None:
         """Resolve an active session token to its Account/User principal."""
         result = self.authenticate_session(token)

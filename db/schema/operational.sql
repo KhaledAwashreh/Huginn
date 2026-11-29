@@ -7,10 +7,13 @@ CREATE TABLE operational.accounts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username TEXT NOT NULL CHECK (username <> '' AND username !~ '(^[[:space:]])|([[:space:]]$)'),
     password_hash TEXT NOT NULL CHECK (password_hash ~ '[^[:space:]]'),
+    google_subject TEXT,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX accounts_google_subject_key ON operational.accounts (google_subject);
 
 CREATE UNIQUE INDEX accounts_username_lower_key
     ON operational.accounts (lower(username));

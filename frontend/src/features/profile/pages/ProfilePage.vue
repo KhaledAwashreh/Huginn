@@ -23,6 +23,8 @@ import { openSettingsKey } from '../../../shared/navigation/settingsSections';
 import { useBusinessSetup } from '../composables/useBusinessSetup';
 import { businessSetupDraft } from '../forms/businessSetupDraft';
 
+defineProps<{ googleOutcome?: 'linked' | 'failed' }>();
+
 const { profile, save, identity } = useBusinessSetup();
 const security = useAccountSecurity();
 const openSettings = inject(openSettingsKey, undefined);
@@ -157,6 +159,13 @@ function fieldError(field: string) {
 <template>
   <div class="profile-page">
     <PageHeader title="Profile" description="Tell us what you do and who you want to work with." />
+    <ActionFeedback
+      v-if="googleOutcome"
+      :success="googleOutcome === 'linked' ? 'Google connected.' : ''"
+      :error="
+        googleOutcome === 'failed' ? 'Google could not be connected. Try again in Security.' : ''
+      "
+    />
     <LoadingState
       v-if="profile.isPending.value && !profile.data.value"
       message="Loading your profile…"

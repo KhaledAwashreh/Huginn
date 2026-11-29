@@ -64,6 +64,10 @@ def test_openapi_covers_registered_paths_methods_models_and_errors():
             "get"
         },
         "/api/v1/accounts": {"post"},
+        "/api/v1/auth/google": {"get"},
+        "/api/v1/auth/google/start": {"get"},
+        "/api/v1/auth/google/link": {"post"},
+        "/api/v1/auth/google/callback": {"get"},
         "/api/v1/email-verifications": {"post"},
         "/api/v1/email-verifications/resend": {"post"},
         "/api/v1/password-resets": {"post"},
@@ -108,6 +112,9 @@ def test_openapi_covers_registered_paths_methods_models_and_errors():
             assert "default" in operation["responses"]
             if path.startswith("/api/") and path not in {
                 "/api/v1/sessions",
+                "/api/v1/auth/google",
+                "/api/v1/auth/google/start",
+                "/api/v1/auth/google/callback",
                 "/api/v1/accounts",
                 "/api/v1/email-verifications",
                 "/api/v1/email-verifications/resend",
@@ -128,6 +135,7 @@ def test_openapi_covers_registered_paths_methods_models_and_errors():
                 not in {
                     "/api/v1/sessions",
                     "/api/v1/sessions/current",
+                    "/api/v1/auth/google/link",
                     "/api/v1/admin/matchmaking/runs",  # Retired admission has no command body.
                 }
             ):

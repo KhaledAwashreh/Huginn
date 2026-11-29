@@ -164,6 +164,9 @@ from huginn.management.persistence.repositories.weekly_digest_content import (
 from huginn.management.persistence.repositories.weekly_digest_delivery import (
     PostgresWeeklyDigestDeliveryRepository,
 )
+from huginn.management.presentation.api.access_log import (
+    redact_google_callback_access_log,
+)
 from huginn.management.presentation.api.errors.handlers import (
     register_exception_handlers,
     suppress_handled_server_error_tracebacks,
@@ -191,6 +194,9 @@ from huginn.management.presentation.api.routers.digest_unsubscribe import (
 from huginn.management.presentation.api.routers.discovery_strategies import (
     router as discovery_strategies_router,
 )
+from huginn.management.presentation.api.routers.google_sign_in import (
+    router as google_sign_in_router,
+)
 from huginn.management.presentation.api.routers.health import router as health_router
 from huginn.management.presentation.api.routers.ideal_client_profiles import (
     router as ideal_client_profiles_router,
@@ -216,6 +222,7 @@ from huginn.management.presentation.api.routers.weekly_digest_recovery import (
 )
 from huginn.management.presentation.api.static_assets import mount_frontend_assets
 from huginn.management.security.encrypted_proof_cipher import EncryptedProofCipher
+from huginn.management.security.google_oauth import GoogleOAuth
 from huginn.management.security.passwords import hash_password, verify_password
 from huginn.management.security.tokens import generate_token
 from huginn.matchmaking_control.bootstrap import create_matchmaking_control_services
@@ -251,6 +258,7 @@ class ManagementDependencies:
     service_offering_service: Any
     ideal_client_profile_service: Any
     discovery_strategy_service: Any
+    google_oauth: Any = None
     current_session_service: Any = None
     signup_service: Any = None
     verify_email_service: Any = None
@@ -360,6 +368,7 @@ def create_app(
     pipeline_services: Any | None = None,
     matchmaking_services: Any | None = None,
     throttle: Any | None = None,
+    google_oauth: Any | None = None,
 ) -> FastAPI:
     """Build the app and its dependency graph without opening a connection."""
     resolved_config = config if config is not None else load_config()
@@ -406,6 +415,17 @@ def create_app(
             hash_password_fn=hash_password,
         )
     )
+    if (
+        google_oauth is None
+        and resolved_config.google_client_id
+        and resolved_config.google_client_secret
+        and resolved_config.web_origin
+    ):
+        google_oauth = GoogleOAuth(
+            resolved_config.google_client_id,
+            resolved_config.google_client_secret,
+            f"{resolved_config.web_origin}/api/v1/auth/google/callback",
+        )
     login = login_service if login_service is not None else auth
     change_password = (
         password_change_service if password_change_service is not None else auth
@@ -575,6 +595,7 @@ def create_app(
             make_uow, sessions_factory=make_sessions, clock=clock
         ),
         config=resolved_config,
+        google_oauth=google_oauth,
         readiness=probe,
         unit_of_work_factory=make_uow,
         sessions_factory=make_sessions,
@@ -668,6 +689,8 @@ def create_app(
         ),
         clock=clock,
     )
+    if google_oauth is not None:
+        redact_google_callback_access_log()
     app = FastAPI()
     app.state.management = dependencies
     customize_openapi(app)
@@ -714,6 +737,7 @@ def create_app(
     app.include_router(matchmaking_router)
     app.include_router(health_router)
     app.include_router(sessions_router)
+    app.include_router(google_sign_in_router)
     app.include_router(current_user_router)
     app.include_router(business_profile_router)
     app.include_router(service_offerings_router)

@@ -46,6 +46,8 @@ class ManagementConfig:
     smtp_password: str | None = field(default=None, repr=False)
     discovery_new_work_enabled: bool = True
     simple_discovery_enabled: bool = False
+    google_client_id: str | None = None
+    google_client_secret: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.simple_discovery_enabled) is not bool:
@@ -80,6 +82,12 @@ class ManagementConfig:
             ):
                 raise ValueError("trusted web origin requires HTTPS")
             object.__setattr__(self, "web_origin", self.web_origin.rstrip("/"))
+        if any((self.google_client_id, self.google_client_secret)) and not all(
+            (self.google_client_id, self.google_client_secret, self.web_origin)
+        ):
+            raise ValueError(
+                "Google sign-in requires a client ID, client secret, and web origin"
+            )
         for value, maximum in (
             (self.verification_ttl_seconds, 604800),
             (self.reset_ttl_seconds, 86400),
@@ -167,6 +175,8 @@ def load_config() -> ManagementConfig:
             simple_discovery_enabled=simple_discovery == "true",
             lifecycle_proof_key=os.environ.get("HUGINN_LIFECYCLE_PROOF_KEY") or None,
             web_origin=os.environ.get("HUGINN_WEB_ORIGIN") or None,
+            google_client_id=os.environ.get("HUGINN_GOOGLE_CLIENT_ID") or None,
+            google_client_secret=os.environ.get("HUGINN_GOOGLE_CLIENT_SECRET") or None,
             verification_ttl_seconds=int(
                 os.environ.get("HUGINN_VERIFICATION_TTL_SECONDS", "86400")
             ),
