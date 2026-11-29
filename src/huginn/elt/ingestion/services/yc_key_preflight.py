@@ -29,9 +29,14 @@ def resolve_yc_key(
         if published == stored:
             return published
         if validate(published) and yc_key_is_unexpired(published, now()):
-            store.write(published)
-            logger.info("YC key preflight: saved a validated replacement")
-            return published
+            try:
+                store.write(published)
+            except RuntimeError:
+                logger.warning("YC key preflight: could not confirm replacement write")
+            else:
+                if yc_key_is_unexpired(published, now()):
+                    logger.info("YC key preflight: saved a validated replacement")
+                    return published
 
     if (
         stored
@@ -40,8 +45,7 @@ def resolve_yc_key(
         and yc_key_is_unexpired(stored, now())
     ):
         logger.warning(
-            "YC key preflight: could not verify a current published key; "
-            "using the unexpired stored key"
+            "YC key preflight: using the previously read, unexpired stored key"
         )
         return stored
     raise RuntimeError("YC key preflight failed: no usable published or stored key")

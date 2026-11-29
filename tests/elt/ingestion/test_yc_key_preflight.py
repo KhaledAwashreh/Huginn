@@ -1,5 +1,5 @@
 import base64
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -86,3 +86,48 @@ def test_reports_failure_when_the_unexpired_fallback_is_rejected():
     with pytest.raises(RuntimeError, match="YC key preflight"):
         resolve_yc_key(store, _unavailable, lambda _: False, clock=lambda: NOW)
     assert not store.writes
+
+
+def test_falls_back_when_the_write_reports_failure_after_committing():
+    stored = _key("a")
+    published = _key("b")
+
+    class FailedWrite(_Store):
+        def write(self, key: str) -> None:
+            self.current = key
+            raise RuntimeError("Secret update outcome unknown")
+
+    store = FailedWrite(stored)
+
+    assert (
+        resolve_yc_key(store, lambda: published, lambda _: True, clock=lambda: NOW)
+        == stored
+    )
+    assert store.current == published
+
+
+@pytest.mark.parametrize("has_fallback", [True, False])
+def test_never_returns_a_key_that_expires_during_persistence(has_fallback):
+    stored = _key("a") if has_fallback else None
+    published = _key("b", expires_in=1)
+    now = NOW
+
+    class SlowWrite(_Store):
+        def write(self, key: str) -> None:
+            nonlocal now
+            self.current = key
+            now += timedelta(seconds=1)
+
+    store = SlowWrite(stored)
+
+    def resolve() -> str:
+        return resolve_yc_key(
+            store, lambda: published, lambda _: True, clock=lambda: now
+        )
+
+    if has_fallback:
+        assert resolve() == stored
+    else:
+        with pytest.raises(RuntimeError, match="YC key preflight"):
+            resolve()
+    assert store.current == published
