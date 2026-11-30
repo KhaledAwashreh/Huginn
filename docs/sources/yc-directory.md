@@ -1,5 +1,21 @@
 # Y Combinator — Company Directory
 
+## Collection credential preflight
+
+Set `HUGINN_YC_ALGOLIA_SECRET_ARN` to the dedicated Secrets Manager secret ARN.
+The collection role needs read and write access to that ARN. On managed EC2,
+the SDK uses the instance role. The scheduled full-pipeline command and the
+worker handling admin pulls use the same execution guard and the same YC
+preflight.
+
+Before searching the index, the YC step checks the current directory page. A
+changed key must be unexpired and pass a read-only query before the job saves
+and uses it. If the check fails, the step uses the stored key if it remains
+unexpired and passes the read-only query. When neither key is usable, the YC
+job records a failure. The job logs the outcome without including the key.
+Local environments can still supply `HUGINN_YC_ALGOLIA_API_KEY` directly
+when no secret ARN is configured.
+
 ## Access
 
 `ycombinator.com/companies` is a JS app shell (React via Inertia.js — confirmed by the `X-Inertia` response header and a `data-page="{&quot;component&quot;:&quot;ycdc_new/pages/Companies/IndexPage&quot;...}"` attribute) that server-renders only an empty shell plus two props (`env`, `currentBatch`, e.g. `"Summer 2026"` as of this check). **The actual company list, search, and filters are not in the initial HTML** — they're populated client-side against a public Algolia index. This was verified directly by fetching the live page (2026-09-05):

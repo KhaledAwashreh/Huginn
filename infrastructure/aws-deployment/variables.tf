@@ -36,6 +36,12 @@ variable "name_prefix" {
   }
 }
 
+variable "enable_yc_algolia_secret" {
+  description = "Provision an empty Secrets Manager secret for the YC search key and grant the instance role access."
+  type        = bool
+  default     = false
+}
+
 variable "existing_oidc_provider_arn" {
   description = "Existing account-wide GitHub OIDC provider ARN, or null to create it once."
   type        = string

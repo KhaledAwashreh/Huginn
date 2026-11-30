@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from huginn.elt.ingestion.connectors.algolia import AlgoliaConnector
@@ -26,11 +27,6 @@ from huginn.elt.ingestion.ports import ApiSourcePort
 
 logger = logging.getLogger(__name__)
 
-# Which index to query is YC's fact rather than the connector's, so it stays
-# here and is passed to `AlgoliaConnector` at construction. See
-# architecture-notes/yc-fetch-plan.md section 2.
-YC_ALGOLIA_APP_ID = "45BWZJ1SGC"
-YC_ALGOLIA_INDEX = "YCCompany_production"
 MAX_CONCURRENT_FETCHES = 8
 
 
@@ -38,11 +34,8 @@ class YcDirectoryAdapter(ApiSourcePort):
     source = "yc"
     mechanism = "api"
 
-    def __init__(self, algolia: AlgoliaConnector) -> None:
-        """Receive the Algolia client. Required rather than defaulted so the
-        adapter cannot reach the network except through an injected client.
-        """
-        self._algolia = algolia
+    def __init__(self, algolia_factory: Callable[[], AlgoliaConnector]) -> None:
+        self._algolia_factory = algolia_factory
 
     def fetch(self) -> list[RawRecord]:
         """Fetch the current YC directory by querying one Algolia query per
@@ -61,11 +54,12 @@ class YcDirectoryAdapter(ApiSourcePort):
         detectable-but-not-fatal signal) on mismatch.
         """
         start = time.monotonic()
-        batches = self._algolia.discover_batches()
+        algolia = self._algolia_factory()
+        batches = algolia.discover_batches()
         logger.info("yc fetch: discovered %d batch values", len(batches))
 
         with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_FETCHES) as executor:
-            batch_hits = list(executor.map(self._algolia.fetch_batch, batches))
+            batch_hits = list(executor.map(algolia.fetch_batch, batches))
 
         records = [
             RawRecord(stable_id=str(hit["id"]), payload=hit)
@@ -73,7 +67,7 @@ class YcDirectoryAdapter(ApiSourcePort):
             for hit in hits
         ]
 
-        total_hits = self._algolia.total_hit_count()
+        total_hits = algolia.total_hit_count()
         if len(records) != total_hits:
             logger.warning(
                 "yc fetch: total records fetched (%d) does not match directory's "

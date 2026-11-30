@@ -141,3 +141,10 @@ class DiscoveryWatermarkPort(Protocol):
     def save_watermark(self, source: str, value: str) -> None:
         """Persist `value` as the new watermark for `source`."""
         ...
+
+
+class YcKeyStore(Protocol):
+    """Read and update the last validated YC directory credential."""
+
+    def read(self) -> str | None: ...
+    def write(self, key: str) -> None: ...

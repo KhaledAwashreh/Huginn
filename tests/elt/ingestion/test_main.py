@@ -21,7 +21,6 @@ from huginn.elt.ingestion.__main__ import (
     build_service,
     main,
 )
-from huginn.elt.ingestion.adapters import yc
 from huginn.elt.ingestion.adapters.eu_startups import EuStartupsDiscoveryAdapter
 from huginn.elt.ingestion.adapters.eu_startups_enrichment import (
     EuStartupsEnrichmentAdapter,
@@ -32,6 +31,10 @@ from huginn.elt.ingestion.adapters.yc import YcDirectoryAdapter
 from huginn.elt.ingestion.connectors import firebase
 from huginn.elt.ingestion.connectors.algolia import AlgoliaConnector
 from huginn.elt.ingestion.connectors.firebase import FirebaseConnector
+from huginn.elt.ingestion.constants.yc_directory import (
+    YC_ALGOLIA_APP_ID,
+    YC_ALGOLIA_INDEX,
+)
 from huginn.elt.ingestion.eu_startups_discovery_runner import (
     EuStartupsDiscoveryRunner,
 )
@@ -98,11 +101,45 @@ def test_build_service_injects_a_configured_algolia_connector(monkeypatch):
     service = build_service(config)
 
     yc_adapter = service._sources[1]
-    connector = yc_adapter._algolia
+    connector = yc_adapter._algolia_factory()
     assert isinstance(connector, AlgoliaConnector)
-    assert connector._app_id == yc.YC_ALGOLIA_APP_ID
-    assert connector._index == yc.YC_ALGOLIA_INDEX
+    assert connector._app_id == YC_ALGOLIA_APP_ID
+    assert connector._index == YC_ALGOLIA_INDEX
     assert connector._api_key == config.yc_algolia_api_key
+
+
+def test_yc_preflight_runs_when_the_source_is_pulled(monkeypatch):
+    calls: list[str] = []
+
+    def store(arn: str) -> object:
+        calls.append(arn)
+        return object()
+
+    def resolve(_store, _fetch, _validate):
+        calls.append("resolve")
+        return "validated-key"
+
+    monkeypatch.setattr(main_module, "SecretsManagerYcKeyStore", store)
+    monkeypatch.setattr(main_module, "resolve_yc_key", resolve)
+
+    def discover_batches(connector):
+        calls.append(connector._api_key)
+        return []
+
+    monkeypatch.setattr(AlgoliaConnector, "discover_batches", discover_batches)
+    monkeypatch.setattr(AlgoliaConnector, "total_hit_count", lambda _: 0)
+    config = Config(
+        database_url="postgresql://example.invalid/db",
+        yc_algolia_api_key="",
+        yc_algolia_secret_arn="test-arn",
+    )
+
+    _, yc_source = main_module.build_hn_yc_sources(config)
+
+    assert calls == []
+    for _ in range(2):
+        assert yc_source.fetch() == []
+    assert calls == ["test-arn", "resolve", "validated-key"] * 2
 
 
 def test_build_service_injects_a_firebase_connector(monkeypatch):

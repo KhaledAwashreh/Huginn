@@ -19,6 +19,7 @@ from huginn.config import load_config
 def _clear(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HUGINN_DATABASE_URL", raising=False)
     monkeypatch.delenv("HUGINN_YC_ALGOLIA_API_KEY", raising=False)
+    monkeypatch.delenv("HUGINN_YC_ALGOLIA_SECRET_ARN", raising=False)
 
 
 def test_load_config_returns_database_url_and_algolia_key(
@@ -66,3 +67,17 @@ def test_load_config_raises_naming_algolia_key_when_empty(
 
     with pytest.raises(RuntimeError, match="HUGINN_YC_ALGOLIA_API_KEY is not set"):
         load_config()
+
+
+def test_load_config_accepts_the_secret_arn_without_an_environment_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear(monkeypatch)
+    arn = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:yc-example"
+    monkeypatch.setenv("HUGINN_DATABASE_URL", "postgresql://example.invalid/huginn")
+    monkeypatch.setenv("HUGINN_YC_ALGOLIA_SECRET_ARN", arn)
+
+    config = load_config()
+
+    assert config.yc_algolia_secret_arn == arn
+    assert config.yc_algolia_api_key == ""

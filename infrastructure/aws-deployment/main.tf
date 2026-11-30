@@ -12,8 +12,9 @@ locals {
   managed_profile_name = "${var.name_prefix}-ssm"
   attached_profile     = data.aws_instance.target.iam_instance_profile == null ? "" : data.aws_instance.target.iam_instance_profile
   # Retain ownership after the operator attaches the profile we created.
-  manage_profile = local.attached_profile == "" || local.attached_profile == local.managed_profile_name
-  oidc_arn       = var.existing_oidc_provider_arn != null ? var.existing_oidc_provider_arn : aws_iam_openid_connect_provider.github[0].arn
+  manage_profile     = local.attached_profile == "" || local.attached_profile == local.managed_profile_name
+  instance_role_name = local.manage_profile ? aws_iam_role.ssm[0].name : data.aws_iam_instance_profile.existing[0].role_name
+  oidc_arn           = var.existing_oidc_provider_arn != null ? var.existing_oidc_provider_arn : aws_iam_openid_connect_provider.github[0].arn
 }
 
 resource "aws_ec2_tag" "deployment" {
@@ -127,6 +128,28 @@ resource "aws_iam_instance_profile" "ssm" {
 }
 
 resource "aws_iam_role_policy_attachment" "ssm" {
-  role       = local.manage_profile ? aws_iam_role.ssm[0].name : data.aws_iam_instance_profile.existing[0].role_name
+  role       = local.instance_role_name
   policy_arn = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_secretsmanager_secret" "yc_algolia" {
+  count = var.enable_yc_algolia_secret ? 1 : 0
+
+  name        = "${var.name_prefix}/yc-algolia-key"
+  description = "Huginn YC Algolia search key"
+}
+
+resource "aws_iam_role_policy" "yc_algolia" {
+  count = var.enable_yc_algolia_secret ? 1 : 0
+
+  name = "${var.name_prefix}-yc-algolia"
+  role = local.instance_role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
+      Resource = aws_secretsmanager_secret.yc_algolia[0].arn
+    }]
+  })
 }

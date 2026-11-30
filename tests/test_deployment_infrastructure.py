@@ -20,4 +20,5 @@ def test_bootstrap_cannot_manage_instances_disks_networking_or_command_provision
         "aws_iam_role_policy_attachment",
         "aws_iam_instance_profile",
         "aws_iam_openid_connect_provider",
+        "aws_secretsmanager_secret",
     }
