@@ -100,6 +100,9 @@ preflight populates the empty secret.
 The EC2 timer runs the deployed HN, YC and EU-Startups pipeline daily at
 03:00 UTC. The pipeline shares its database execution guard with admin
 collection. The Monday 09:00 UTC weekly digest keeps its own schedule.
+The scheduled job runs inside the existing collection worker container so
+its process identity remains available for
+[execution recovery](../../docs/pipeline-control.md#recovery).
 
 From the production checkout, install the checked-in units and enable the
 timer. If the checkout is outside `/home/ubuntu/Huginn`, set

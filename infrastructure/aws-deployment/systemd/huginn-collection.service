@@ -7,4 +7,4 @@ After=docker.service network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/home/ubuntu/Huginn
-ExecStart=/usr/bin/docker compose --env-file .env -f compose.yaml run --rm --no-deps -T collection-worker python -m huginn.elt
+ExecStart=/usr/bin/docker compose --env-file .env -f compose.yaml exec -T collection-worker python -m huginn.elt
