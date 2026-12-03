@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Huginn production data collection daily
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
