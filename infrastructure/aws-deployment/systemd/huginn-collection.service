@@ -1,0 +1,10 @@
+[Unit]
+Description=Huginn production data collection
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/ubuntu/Huginn
+ExecStart=/usr/bin/docker compose --env-file .env -f compose.yaml exec -T collection-worker python -m huginn.elt

@@ -95,6 +95,30 @@ docker compose exec -T collection-worker python -c 'import boto3; credential = b
 Then run an admin YC pull and check its source result. The first successful
 preflight populates the empty secret.
 
+### Schedule production collection
+
+The EC2 timer runs the deployed HN, YC and EU-Startups pipeline daily at
+03:00 UTC. The pipeline shares its database execution guard with admin
+collection. The Monday 09:00 UTC weekly digest keeps its own schedule.
+The scheduled job runs inside the existing collection worker container so
+its process identity remains available for
+[execution recovery](../../docs/pipeline-control.md#recovery).
+
+From the production checkout, install the checked-in units and enable the
+timer. If the checkout is outside `/home/ubuntu/Huginn`, set
+`WorkingDirectory` to the production checkout path before enabling the timer.
+
+```bash
+sudo install -m 0644 infrastructure/aws-deployment/systemd/huginn-collection.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now huginn-collection.timer
+systemctl list-timers huginn-collection.timer
+```
+
+Use `sudo systemctl start huginn-collection.service` for an immediate full
+run and `sudo journalctl -u huginn-collection.service` for the results. To
+disable future runs, use `sudo systemctl disable --now huginn-collection.timer`.
+
 ### Recover from an instance profile switch
 
 If this bootstrap created the SSM profile and someone later attaches a different
