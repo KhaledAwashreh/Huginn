@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import AppNavigation from './AppNavigation.vue';
 import SettingsDialog from './SettingsDialog.vue';
 import TopBar from './TopBar.vue';
+import VerifyEmailBanner from './VerifyEmailBanner.vue';
 import { pageTitleKey, type PageTitle } from '../../shared/navigation/pageTitle';
 import { openSettingsKey, type SettingsSection } from '../../shared/navigation/settingsSections';
 import { useSession } from '../../features/session/composables/useSession';
@@ -33,6 +34,7 @@ provide(openSettingsKey, openSettings);
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="app-shell">
     <header class="app-header"><AppNavigation @open-settings="openSettings" /></header>
+    <VerifyEmailBanner @open-security="openSettings('security')" />
     <main id="main-content" tabindex="-1">
       <TopBar />
       <div class="workspace-content"><slot /></div>

@@ -16,6 +16,8 @@ type Geography =
 const props = withDefaults(
   defineProps<{
     errors?: string[];
+    /** Profile steps show only the control: helper labels become screen-reader only. */
+    compact?: boolean;
     disabled?: boolean;
     options?: ConfigurationOption[];
     state?: 'loading' | 'error' | 'ready';
@@ -86,8 +88,10 @@ function removeRegion(index: number): void {
 </script>
 <template>
   <fieldset class="rows">
-    <legend>Geographies</legend>
-    <label id="icp-countries-label" for="icp-countries">Collected countries</label>
+    <legend>{{ compact ? 'Countries' : 'Geographies' }}</legend>
+    <label id="icp-countries-label" for="icp-countries" :class="{ 'visually-hidden': compact }"
+      >Collected countries</label
+    >
     <LoadingState v-if="state === 'loading'" message="Loading collected countries…" />
     <ErrorState
       v-else-if="state === 'error'"
@@ -137,7 +141,7 @@ function removeRegion(index: number): void {
     <p v-if="rows.some((row) => row.kind === 'region')" class="note">
       Remove saved region entries and choose explicit countries before generating recommendations.
     </p>
-    <p v-else-if="countries.length === 0" class="note">
+    <p v-else-if="countries.length === 0 && !compact" class="note">
       No countries selected. Recommendations will not filter by country.
     </p>
     <div class="regions">
@@ -160,10 +164,12 @@ function removeRegion(index: number): void {
         </span>
       </label>
     </div>
-    <p class="notice">Region filters and exclusions are not supported. Use explicit countries.</p>
-    <p class="note">
-      Company counts describe collected coverage. They do not predict combined ICP matches.
-    </p>
+    <template v-if="!compact">
+      <p class="notice">Region filters and exclusions are not supported. Use explicit countries.</p>
+      <p class="note">
+        Company counts describe collected coverage. They do not predict combined ICP matches.
+      </p>
+    </template>
   </fieldset>
 </template>
 <style scoped>

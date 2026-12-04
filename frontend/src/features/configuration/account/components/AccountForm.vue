@@ -138,18 +138,17 @@ defineExpose({ canClose });
           aria-describedby="account-last-name-error"
           @input="errors.last_name = ''"
         /><FieldFeedback id="account-last-name-error" :message="errors.last_name || ''" />
-        <label for="account-email">Contact email</label
+        <!-- PATCH /me rejects email changes until a verified-change flow exists (backend). -->
+        <label for="account-email">Login email</label
         ><InputText
           id="account-email"
-          v-model="draft.email"
+          :model-value="draft.email"
           type="email"
-          autocomplete="email"
-          required
-          :disabled="pending"
-          :aria-invalid="Boolean(errors.email)"
-          aria-describedby="account-email-error"
-          @input="errors.email = ''"
-        /><FieldFeedback id="account-email-error" :message="errors.email || ''" />
+          readonly
+          aria-describedby="account-email-note"
+        /><small id="account-email-note"
+          >Matches are delivered to this address. Changing it isn't available yet.</small
+        >
         <label for="account-country">Country of residence</label>
         <select
           id="account-country"
@@ -259,6 +258,10 @@ defineExpose({ canClose });
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+}
+.fields :deep(input[readonly]) {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
 }
 .fields small {
   color: var(--color-text-muted);

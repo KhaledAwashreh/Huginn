@@ -79,13 +79,24 @@ describe('account form', () => {
   it('maps native account validation to its exact field', async () => {
     state.save.mockRejectedValueOnce(
       new ApiError(422, 'request_failed', 'Check the highlighted fields.', [
-        { path: ['email'], message: 'Enter a valid address.' },
+        { path: ['first_name'], message: 'Enter your first name.' },
       ]),
     );
     const wrapper = await renderAccount();
-    await wrapper.get('#account-email').setValue('invalid');
+    await wrapper.get('#account-first-name').setValue(' ');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
-    expect(wrapper.text()).toContain('Enter a valid address.');
+    expect(wrapper.get('#account-first-name-error').text()).toBe('Enter your first name.');
+  });
+
+  it('shows the login email read-only, with a note that it cannot be changed yet', async () => {
+    const wrapper = await renderAccount();
+    const email = wrapper.get('#account-email');
+    expect((email.element as HTMLInputElement).value).toBe('ada@example.com');
+    expect(email.attributes('readonly')).toBeDefined();
+    expect(email.attributes('aria-describedby')).toContain('account-email-note');
+    expect(wrapper.get('#account-email-note').text()).toBe(
+      "Matches are delivered to this address. Changing it isn't available yet.",
+    );
   });
 });
