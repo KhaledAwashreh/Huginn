@@ -23,7 +23,11 @@ export function useAccount() {
     retry: false,
     onSuccess: async (saved) => {
       queryClient.setQueryData(queryKey.value, saved);
-      await queryClient.invalidateQueries({ queryKey: queryKey.value });
+      // Profile displays the name from the business setup cache.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKey.value }),
+        queryClient.invalidateQueries({ queryKey: ['business-setup'] }),
+      ]);
     },
   });
   return { account, save };

@@ -34,6 +34,25 @@ describe('useDirtyDraft', () => {
     expect(dirty.value).toBe(true);
   });
 
+  it('rebases a dirty draft, taking refreshed values only where the user made no edit', () => {
+    const { draft, dirty, rebase } = useDirtyDraft({
+      name: 'Ada',
+      tags: ['founder'],
+      nested: { city: 'London', country: 'GB' },
+    });
+    draft.value.tags = ['founder', 'operator'];
+    draft.value.nested.city = 'Paris';
+
+    rebase({ name: 'Ada Byron', tags: ['engineer'], nested: { city: 'Leeds', country: 'FR' } });
+
+    expect(draft.value).toEqual({
+      name: 'Ada Byron',
+      tags: ['founder', 'operator'],
+      nested: { city: 'Paris', country: 'FR' },
+    });
+    expect(dirty.value).toBe(true);
+  });
+
   it('refreshes a clean draft and accepts saved values as the new baseline', () => {
     const { draft, dirty, updateBaseline, accept, reset } = useDirtyDraft(makeDraft());
     updateBaseline({ name: 'Ada Byron', tags: ['operator'] });

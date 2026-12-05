@@ -10,7 +10,16 @@ import GeographyRows from './GeographyRows.vue';
 import ExclusionRows from './ExclusionRows.vue';
 import { useConfigurationOptions } from '../composables/useConfigurationOptions';
 
-const props = defineProps<{ disabled?: boolean; validation?: ApiError | null }>();
+// `part` lets a stepped editor show the targeting rows and the exclusions separately.
+const props = defineProps<{
+  disabled?: boolean;
+  validation?: ApiError | null;
+  part?: 'targets' | 'exclusions';
+  /** Profile steps: no ICP name field and no helper copy around the controls. */
+  compact?: boolean;
+}>();
+const showTargets = computed(() => props.part !== 'exclusions');
+const showExclusions = computed(() => props.part !== 'targets');
 const draft = defineModel<IdealClientProfileDraft>({ required: true });
 const configurationOptions = useConfigurationOptions();
 const optionState = computed(() =>
@@ -64,8 +73,8 @@ function rowErrors(
 }
 </script>
 <template>
-  <div class="icp-fields">
-    <div class="field">
+  <div class="icp-fields" :class="{ 'icp-fields--compact': compact }">
+    <div v-if="showTargets && !compact" class="field">
       <label for="icp-name">Name <span>(required)</span></label
       ><InputText
         id="icp-name"
@@ -78,7 +87,9 @@ function rowErrors(
       /><FieldFeedback id="icp-name-error" :message="fieldError(['name']) ?? ''" />
     </div>
     <IndustryRows
+      v-if="showTargets"
       v-model="draft.industries"
+      :compact="compact"
       :blocked-values="excludedIndustries"
       :disabled="disabled"
       :errors="rowErrors('industries')"
@@ -86,14 +97,18 @@ function rowErrors(
       :state="optionState"
     />
     <CompanySizeRows
+      v-if="showTargets"
       v-model="draft.company_sizes"
+      :compact="compact"
       :disabled="disabled"
       :errors="rowErrors('company_sizes')"
       :options="companySizes"
       :state="optionState"
     />
     <GeographyRows
+      v-if="showTargets"
       v-model="draft.geographies"
+      :compact="compact"
       :blocked-values="excludedCountries"
       :disabled="disabled"
       :errors="rowErrors('geographies')"
@@ -101,7 +116,9 @@ function rowErrors(
       :state="optionState"
     />
     <ExclusionRows
+      v-if="showExclusions"
       v-model="draft.exclusions"
+      :compact="compact"
       :blocked-industries="draft.industries.map((item) => item.name)"
       :blocked-countries="
         draft.geographies.flatMap((item) => (item.kind === 'country' ? [item.value] : []))
@@ -123,6 +140,10 @@ function rowErrors(
 }
 .field {
   gap: var(--space-2);
+}
+/* Compact field groups are titled like the exclusion step's h3 headings. */
+.icp-fields--compact :deep(legend) {
+  font-weight: 700;
 }
 label {
   font-weight: 600;

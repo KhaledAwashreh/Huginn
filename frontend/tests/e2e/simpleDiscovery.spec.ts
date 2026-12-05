@@ -23,18 +23,23 @@ test('the simplified profile completes a partial setup and activates discovery w
   expect(icpResponse.status()).toBe(201);
   const existingIcp = await icpResponse.json();
   await page.getByRole('link', { name: 'Profile', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Existing ICP', exact: true })).toBeVisible();
-  await page.getByLabel('Business name').fill('Product studio');
-  await page
-    .getByLabel('Tell us about your service')
+  await expect(page.getByRole('region', { name: 'Ideal clients', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit services', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Set up matching', exact: true });
+  await dialog.getByLabel('Business name', { exact: true }).fill('Product studio');
+  await dialog
+    .getByLabel('Services', { exact: true })
     .fill('Research and design for product teams.');
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
   const save = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' && response.url().endsWith('/api/v1/me/business/setup'),
   );
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await save).status()).toBe(200);
-  await expect(page.getByRole('status').filter({ hasText: 'Profile saved.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Services saved.' })).toBeVisible();
   const setup = await (await page.request.get('/api/v1/me/business/setup')).json();
   expect(setup.ideal_client_profile.id).toBe(existingIcp.id);
   const strategies = (

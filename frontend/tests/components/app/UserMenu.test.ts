@@ -22,7 +22,17 @@ async function renderMenu() {
   return mount(UserMenu, {
     global: {
       plugins: [router],
-      stubs: { Menu: { template: '<div><slot name="start" /></div>' } },
+      stubs: {
+        Menu: {
+          props: ['model'],
+          template: `<div><slot name="start" /><button
+            v-for="item in model.filter((entry) => !entry.separator)"
+            :key="item.label"
+            class="menu-item"
+            @click="item.command()"
+          >{{ item.label }}</button></div>`,
+        },
+      },
     },
   });
 }
@@ -39,7 +49,7 @@ it('uses the full name and initials with whitespace removed', async () => {
 
   expect(menu.get('.visually-hidden').text()).toBe('Ada Lovelace');
   expect(menu.get('.avatar').text()).toBe('AL');
-  expect(menu.get('.identity').text()).toBe('Ada Lovelace');
+  expect(menu.get('.identity-name').text()).toBe('Ada Lovelace');
   menu.unmount();
 });
 
@@ -48,5 +58,19 @@ it('labels the menu for an account without a display name', async () => {
 
   expect(menu.get('.visually-hidden').text()).toBe('Your account');
   expect(menu.find('.avatar svg').exists()).toBe(true);
+  menu.unmount();
+});
+
+it('shows the avatar, name and email, then Settings, which opens the Account section', async () => {
+  account.value.first_name = 'Ada';
+  account.value.last_name = 'Lovelace';
+  const menu = await renderMenu();
+
+  expect(menu.get('.identity .avatar').text()).toBe('AL');
+  expect(menu.get('.identity-name').text()).toBe('Ada Lovelace');
+  expect(menu.get('.identity-email').text()).toBe('ada@example.test');
+  expect(menu.findAll('.menu-item').map((item) => item.text())).toEqual(['Settings', 'Sign out']);
+  await menu.get('.menu-item').trigger('click');
+  expect(menu.emitted('open')).toEqual([['account']]);
   menu.unmount();
 });
