@@ -29,25 +29,28 @@ const steps = [
   { id: 'exclusions', label: 'Exclusions' },
 ] as const satisfies readonly { id: Step; label: string }[];
 const { save } = useBusinessSetup();
-const { draft, updateBaseline, canLeave } = useDirtyDraft(matchingSetupDraft(props.saved));
+const { draft, rebase, canLeave } = useDirtyDraft(matchingSetupDraft(props.saved));
 watch(
   () => props.saved,
-  (next) => updateBaseline(matchingSetupDraft(next)),
+  (next) => rebase(matchingSetupDraft(next)),
 );
 const step = ref<Step>(props.section);
 const stepIndex = computed(() => steps.findIndex((item) => item.id === step.value));
 const nextStep = computed(() => steps[stepIndex.value + 1]?.id);
 const previousStep = computed(() => steps[stepIndex.value - 1]?.id);
 const stepHeading = ref<HTMLElement | null>(null);
-const showBusinessName = computed(() => !props.saved.business.name);
+// Never hide a name that Save would still reject.
+const showBusinessName = computed(
+  () => !props.saved.business.name || !draft.value.business_name.trim(),
+);
 const complete = computed(
   () =>
     Boolean(props.saved.business.name) &&
     Boolean(props.saved.service_offering) &&
     Boolean(props.saved.ideal_client_profile),
 );
-// Saving before the last step needs an ICP already on record; otherwise each step leads on.
-const canSaveHere = computed(() => !nextStep.value || Boolean(props.saved.ideal_client_profile));
+// Until setup is complete each step leads on, so Save waits for the last step.
+const canSaveHere = computed(() => !nextStep.value || complete.value);
 const header = computed(() => (complete.value ? 'Services and ideal clients' : 'Set up matching'));
 const pending = computed(() => save.isPending.value);
 const error = ref('');
@@ -134,14 +137,11 @@ async function submit() {
     :style="{ width: 'min(46rem, calc(100vw - 2rem))', height: 'min(38rem, calc(100vh - 2rem))' }"
     :pt="{ content: { class: 'matching-dialog__content' } }"
     @update:visible="(next: boolean) => !next && close()"
+    @keydown.esc="(event: KeyboardEvent) => !event.defaultPrevented && close()"
   >
-    <!-- PrimeVue selects mark every Escape handled, so Escape on a select is left to it. -->
-    <form
-      class="profile-dialog-form"
-      novalidate
-      @submit.prevent="submit"
-      @keydown.esc="(event: KeyboardEvent) => !event.defaultPrevented && close()"
-    >
+    <!-- Escape anywhere in the dialog takes the guarded close. PrimeVue selects mark every
+         Escape handled, so Escape on a select is left to it. -->
+    <form class="profile-dialog-form" novalidate @submit.prevent="submit">
       <nav aria-label="Steps">
         <ol class="steps">
           <li v-for="(item, index) in steps" :key="item.id">
@@ -369,6 +369,7 @@ small {
 }
 .profile-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }

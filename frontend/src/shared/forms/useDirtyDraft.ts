@@ -33,6 +33,23 @@ function valuesEqual(left: unknown, right: unknown): boolean {
   );
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
+  );
+}
+
+// Fields the user left as they were take the refreshed value; edited fields stay edited.
+function rebaseValue(draft: unknown, previous: unknown, next: unknown): unknown {
+  if (valuesEqual(draft, previous)) return cloneValue(next);
+  if (!isRecord(draft) || !isRecord(previous) || !isRecord(next)) return draft;
+  const rebased: Record<string, unknown> = { ...draft };
+  for (const key of Object.keys(next))
+    if (Object.hasOwn(draft, key) && Object.hasOwn(previous, key))
+      rebased[key] = rebaseValue(draft[key], previous[key], next[key]);
+  return rebased;
+}
+
 export function useDirtyDraft<T>(initial: T, confirmLeave?: () => boolean | Promise<boolean>) {
   const baseline = shallowRef(cloneValue(initial));
   const draft = ref(cloneValue(initial));
@@ -43,6 +60,14 @@ export function useDirtyDraft<T>(initial: T, confirmLeave?: () => boolean | Prom
     const nextBaseline = cloneValue(next);
     baseline.value = nextBaseline;
     if (!wasDirty) draft.value = cloneValue(nextBaseline);
+  }
+
+  // For drafts whose save sends every field: a refresh must not leave stale untouched values.
+  function rebase(next: T): void {
+    const nextBaseline = cloneValue(next);
+    // Edited parts stay as they are: they may hold reactive values a clone cannot copy.
+    draft.value = rebaseValue(toRaw(draft.value), baseline.value, nextBaseline) as T;
+    baseline.value = nextBaseline;
   }
 
   function accept(next: T = draft.value): void {
@@ -71,5 +96,5 @@ export function useDirtyDraft<T>(initial: T, confirmLeave?: () => boolean | Prom
     onScopeDispose(() => window.removeEventListener('beforeunload', handleBeforeUnload));
   }
 
-  return { draft, dirty, updateBaseline, accept, reset, canLeave };
+  return { draft, dirty, updateBaseline, rebase, accept, reset, canLeave };
 }

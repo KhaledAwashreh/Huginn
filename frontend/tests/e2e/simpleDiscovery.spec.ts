@@ -30,6 +30,9 @@ test('the simplified profile completes a partial setup and activates discovery w
   await dialog
     .getByLabel('Services', { exact: true })
     .fill('Research and design for product teams.');
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
   const save = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' && response.url().endsWith('/api/v1/me/business/setup'),

@@ -22,6 +22,7 @@ const {
   draft: draftRef,
   dirty,
   updateBaseline,
+  rebase,
   accept,
   reset,
   canLeave,
@@ -58,10 +59,8 @@ function setServerBaseline(next: AccountResponse): void {
   updateBaseline(createAccountDraft(next));
 }
 function refreshBaselinePreservingDraft(next: AccountResponse): void {
-  const retainedDraft = structuredClone(toRaw(draftRef.value));
   baseline.value = next;
-  updateBaseline(createAccountDraft(next));
-  draftRef.value = retainedDraft;
+  rebase(createAccountDraft(next));
 }
 function cancel(): void {
   errors.value = {};
@@ -138,7 +137,7 @@ defineExpose({ canClose });
           aria-describedby="account-last-name-error"
           @input="errors.last_name = ''"
         /><FieldFeedback id="account-last-name-error" :message="errors.last_name || ''" />
-        <!-- PATCH /me rejects email changes until a verified-change flow exists (backend). -->
+        <!-- PATCH /me rejects email changes; Security changes it through a verified link. -->
         <label for="account-email">Login email</label
         ><InputText
           id="account-email"
@@ -147,7 +146,7 @@ defineExpose({ canClose });
           readonly
           aria-describedby="account-email-note"
         /><small id="account-email-note"
-          >Matches are delivered to this address. Changing it isn't available yet.</small
+          >Matches are delivered to this address. To change it, use Change email in Security.</small
         >
         <label for="account-country">Country of residence</label>
         <select

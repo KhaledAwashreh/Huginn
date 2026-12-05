@@ -203,7 +203,10 @@ test('the profile reads as a page and each section saves through its own dialog'
         .analyze()
     ).violations,
   ).toEqual([]);
-  await cardDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // Escape from the header close button takes the same guarded close as the form.
+  await cardDialog.getByRole('button', { name: 'Close', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(cardDialog).toHaveCount(0);
   await page.getByRole('button', { name: 'Bob Browser', exact: true }).click();
   await expect(
     page.locator('.user-menu-popup').getByRole('menuitem', { name: 'Profile', exact: true }),

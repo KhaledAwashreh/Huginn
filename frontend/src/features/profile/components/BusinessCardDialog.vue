@@ -21,10 +21,10 @@ const props = defineProps<{ saved: BusinessSetup }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const { identity } = useBusinessSetup();
 const save = useBusinessCardSave(identity);
-const { draft, updateBaseline, canLeave } = useDirtyDraft(businessCardDraft(props.saved));
+const { draft, rebase, canLeave } = useDirtyDraft(businessCardDraft(props.saved));
 watch(
   () => props.saved,
-  (next) => updateBaseline(businessCardDraft(next)),
+  (next) => rebase(businessCardDraft(next)),
 );
 const pending = computed(() => save.isPending.value);
 const error = ref('');
@@ -105,14 +105,11 @@ async function submit() {
     header="Edit business card"
     :style="{ width: 'min(36rem, calc(100vw - 2rem))' }"
     @update:visible="(next: boolean) => !next && close()"
+    @keydown.esc="(event: KeyboardEvent) => !event.defaultPrevented && close()"
   >
-    <!-- A select that handles Escape marks it handled; only an unhandled Escape closes. -->
-    <form
-      class="profile-dialog-form"
-      novalidate
-      @submit.prevent="submit"
-      @keydown.esc="(event: KeyboardEvent) => !event.defaultPrevented && close()"
-    >
+    <!-- Escape anywhere in the dialog, header included, takes the guarded close; a select
+         that handles Escape marks it handled, so only an unhandled Escape closes. -->
+    <form class="profile-dialog-form" novalidate @submit.prevent="submit">
       <div v-for="field in fields" :key="field.key" class="field">
         <label :for="field.id"
           >{{ field.label }}<span v-if="field.key in required"> (required)</span></label

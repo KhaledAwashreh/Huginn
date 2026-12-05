@@ -50,7 +50,7 @@ Surfaces are white with restrained borders. Status always includes text.
 4. A section whose load fails shows ErrorState with a retry, never its empty placeholder.
 5. A dialog asks before discarding changes, including on Escape and route changes. Escape
    while a select has focus is left to the select (PrimeVue marks it handled), so it
-   never closes the dialog; Escape anywhere else in the form does.
+   never closes the dialog; Escape anywhere else in the dialog, header included, does.
 
 ## Disabled until backend
 

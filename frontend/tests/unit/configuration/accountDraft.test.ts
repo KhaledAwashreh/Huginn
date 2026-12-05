@@ -28,4 +28,9 @@ describe('account draft', () => {
     const draft = { ...createAccountDraft(user), first_name: 'Augusta', timezone: '' };
     expect(serializeAccountPatch(user, draft)).toEqual({ first_name: 'Augusta', timezone: null });
   });
+
+  it('never sends the login email, which changes only through Security', () => {
+    const draft = { ...createAccountDraft(user), email: 'old@example.com', first_name: 'Augusta' };
+    expect(serializeAccountPatch(user, draft)).toEqual({ first_name: 'Augusta' });
+  });
 });

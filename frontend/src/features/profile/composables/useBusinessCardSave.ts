@@ -4,24 +4,43 @@ import { useSession } from '../../session/composables/useSession';
 import { updateAccount } from '../../configuration/account/api/updateAccount';
 import { updateBusinessProfile } from '../api/updateBusinessProfile';
 import type { businessCardChanges } from '../forms/businessCardDraft';
+import type { BusinessSetup } from '../models/businessSetup';
 
 type BusinessCardChanges = ReturnType<typeof businessCardChanges>;
 
-// Business first, then the person; either way the setup is re-read so the page shows what persisted.
+// Business first, then the person. Each confirmed PATCH goes into the cache before the setup
+// is re-read, so a failed re-read can't leave a stale name for the next setup PUT to send.
 export function useBusinessCardSave(identity: Ref<string>) {
   const session = useSession();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (changes: BusinessCardChanges) => {
-      if (changes.business) await updateBusinessProfile(changes.business);
-      if (changes.account) await updateAccount(changes.account);
-    },
-    retry: false,
-    onMutate: () => ({
+  function scopeNow() {
+    return {
       identity: identity.value,
       accountId: session.context.value?.account_id,
       userId: session.context.value?.user_id,
-    }),
+    };
+  }
+  type Scope = ReturnType<typeof scopeNow>;
+  async function keep(scope: Scope, update: (saved: BusinessSetup) => BusinessSetup) {
+    const setupKey = ['business-setup', scope.identity];
+    await client.cancelQueries({ queryKey: setupKey, exact: true });
+    if (scope.identity !== identity.value) return;
+    client.setQueryData<BusinessSetup>(setupKey, (saved) => saved && update(saved));
+  }
+  return useMutation({
+    mutationFn: async (changes: BusinessCardChanges) => {
+      const scope = scopeNow();
+      if (changes.business) {
+        const business = await updateBusinessProfile(changes.business);
+        await keep(scope, (saved) => ({ ...saved, business }));
+      }
+      if (changes.account) {
+        const user = await updateAccount(changes.account);
+        await keep(scope, (saved) => ({ ...saved, user }));
+      }
+    },
+    retry: false,
+    onMutate: scopeNow,
     onSettled: async (_result, _failure, _changes, scope) => {
       if (!scope || scope.identity !== identity.value) return;
       await Promise.all([

@@ -96,7 +96,7 @@ describe('account form', () => {
     expect(email.attributes('readonly')).toBeDefined();
     expect(email.attributes('aria-describedby')).toContain('account-email-note');
     expect(wrapper.get('#account-email-note').text()).toBe(
-      "Matches are delivered to this address. Changing it isn't available yet.",
+      'Matches are delivered to this address. To change it, use Change email in Security.',
     );
   });
 });

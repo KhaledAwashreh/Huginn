@@ -398,16 +398,20 @@ it('returns to the services step when saving finds it incomplete', async () => {
   await wrapper.get('button[aria-label="Edit ideal clients"]').trigger('click');
   const dialog = wrapper.get('[role="dialog"]');
   expect(dialog.get('[aria-current="step"]').text()).toContain('Clients');
-  await dialog.get('form').trigger('submit');
-  await flushPromises();
+  for (let step = 0; step < 2; step += 1) {
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+  }
   expect(writes()).toHaveLength(0);
   expect(dialog.get('[aria-current="step"]').text()).toContain('Services');
   expect(dialog.get('#setup-business-name').attributes('aria-invalid')).toBe('true');
   expect(dialog.get('#service-description').attributes('aria-invalid')).toBe('true');
   await dialog.get('#setup-business-name').setValue('Fluke Design');
   await dialog.get('#service-description').setValue('Research.');
-  await dialog.get('form').trigger('submit');
-  await flushPromises();
+  for (let step = 0; step < 3; step += 1) {
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+  }
   expect(writes()[0]?.[1].body).toMatchObject({
     business_name: 'Fluke Design',
     service_description: 'Research.',
@@ -567,4 +571,125 @@ it('leaves the email verification reminder to the app-wide banner', async () => 
   const { wrapper } = setup();
   await flushPromises();
   expect(wrapper.text()).not.toContain('Verify your email');
+});
+
+async function refreshSaved(client: QueryClient): Promise<void> {
+  client.setQueryData(setupKey, structuredClone(state.db));
+  await flushPromises();
+}
+
+it('saves the card without reverting a field another session changed meanwhile', async () => {
+  const { wrapper, client } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit business card"]').trigger('click');
+  await wrapper.get('#card-tagline').setValue('Design leadership for B2B SaaS');
+  state.db.user.last_name = 'Jones';
+  state.db.business.location = 'Leiden, Netherlands';
+  await refreshSaved(client);
+  await wrapper.get('[role="dialog"] form').trigger('submit');
+  await flushPromises();
+  expect(writes()).toEqual([
+    [
+      '/api/v1/me/business',
+      { method: 'PATCH', body: { tagline: 'Design leadership for B2B SaaS' } },
+    ],
+  ]);
+});
+
+it('saves matching setup without reverting criteria another session changed meanwhile', async () => {
+  const { wrapper, client } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit services"]').trigger('click');
+  await wrapper.get('#service-description').setValue('Research and design.');
+  state.db.ideal_client_profile = { ...icp, industries: [{ name: 'Healthcare' }] };
+  await refreshSaved(client);
+  await wrapper.get('[role="dialog"] form').trigger('submit');
+  await flushPromises();
+  expect(writes()[0]?.[1].body).toMatchObject({
+    service_description: 'Research and design.',
+    ideal_client_profile: { industries: [{ name: 'Healthcare' }] },
+  });
+});
+
+it('takes a business name saved meanwhile instead of blocking on a hidden field', async () => {
+  state.db.business.name = null;
+  state.db.service_offering = null;
+  const { wrapper, client } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit services"]').trigger('click');
+  await wrapper.get('#service-description').setValue('Research.');
+  state.db.business.name = 'Fluke Design';
+  await refreshSaved(client);
+  const dialog = wrapper.get('[role="dialog"]');
+  expect(dialog.find('#setup-business-name').exists()).toBe(false);
+  for (let step = 0; step < 3; step += 1) {
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+  }
+  expect(writes()[0]?.[1].body).toMatchObject({
+    business_name: 'Fluke Design',
+    service_description: 'Research.',
+  });
+});
+
+it('leads through every step while setup is incomplete, even with an ICP on record', async () => {
+  state.db.service_offering = null;
+  const { wrapper } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit services"]').trigger('click');
+  const dialog = wrapper.get('[role="dialog"]');
+  expect(dialog.find('button[aria-label="Save"]').exists()).toBe(false);
+  await dialog.get('#service-description').setValue('Research.');
+  await dialog.get('form').trigger('submit');
+  await flushPromises();
+  expect(writes()).toHaveLength(0);
+  expect(dialog.get('[aria-current="step"]').text()).toContain('Clients');
+  expect(dialog.find('button[aria-label="Save"]').exists()).toBe(false);
+  await dialog.get('form').trigger('submit');
+  await flushPromises();
+  expect(dialog.get('[aria-current="step"]').text()).toContain('Exclusions');
+  expect(dialog.find('button[aria-label="Save"]').exists()).toBe(true);
+});
+
+it.each([
+  ['Edit business card', 'Edit business card'],
+  ['Edit services', 'Services and ideal clients'],
+])('closes the dialog opened by %s on Escape from its header', async (button, header) => {
+  const { wrapper } = setup();
+  await flushPromises();
+  await wrapper.get(`button[aria-label="${button}"]`).trigger('click');
+  expect(wrapper.get('[role="dialog"]').attributes('aria-label')).toBe(header);
+  await wrapper.get('.dialog-close').trigger('keydown', { code: 'Escape', key: 'Escape' });
+  await flushPromises();
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+});
+
+it('keeps a confirmed card save in the profile when the refresh after it fails', async () => {
+  const { wrapper, client } = setup();
+  await flushPromises();
+  const respond = state.request.getMockImplementation();
+  if (!respond) throw new Error('Expected the API mock');
+  state.request.mockImplementation(async (path, options) => {
+    if (path === '/api/v1/me/business/setup' && !options?.method)
+      throw new ApiError(503, 'unavailable', 'Unavailable', []);
+    if (path === '/api/v1/me' && options?.method === 'PATCH')
+      throw new ApiError(503, 'unavailable', 'Unavailable', []);
+    return respond(path, options);
+  });
+  await wrapper.get('button[aria-label="Edit business card"]').trigger('click');
+  await wrapper.get('#card-tagline').setValue('Design leadership for B2B SaaS');
+  await wrapper.get('#card-last-name').setValue('Phillips-Smith');
+  await wrapper.get('[role="dialog"] form').trigger('submit');
+  await flushPromises();
+  const cached = client.getQueryData<typeof saved>(setupKey);
+  expect(cached?.business.tagline).toBe('Design leadership for B2B SaaS');
+  expect(cached?.user.last_name).toBe('Phillips');
+  state.request.mockImplementation(async (path, options) => {
+    if (path === '/api/v1/me/business/setup' && !options?.method)
+      throw new ApiError(503, 'unavailable', 'Unavailable', []);
+    return respond(path, options);
+  });
+  await wrapper.get('[role="dialog"] form').trigger('submit');
+  await flushPromises();
+  expect(client.getQueryData<typeof saved>(setupKey)?.user.last_name).toBe('Phillips-Smith');
 });

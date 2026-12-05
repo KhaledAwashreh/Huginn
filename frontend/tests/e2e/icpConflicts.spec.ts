@@ -30,7 +30,8 @@ test('legacy ICP overlaps are visible and removable and new overlaps are disable
   await expect(
     page.getByText('United States is both selected and excluded.', { exact: false }),
   ).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // Setup is incomplete, so Save waits for the last step.
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   const industries = page.getByRole('combobox', {
     name: 'Collected industry options',
     exact: true,
@@ -79,6 +80,8 @@ test('legacy ICP overlaps are visible and removable and new overlaps are disable
   await dialog
     .getByLabel('Services', { exact: true })
     .fill('Software engineering for analytics teams.');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
   const saveResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' && response.url().endsWith('/me/business/setup'),
