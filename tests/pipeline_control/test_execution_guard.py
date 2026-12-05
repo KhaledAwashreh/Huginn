@@ -1,6 +1,10 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
+from psycopg.errors import QueryCanceled
+
+from huginn.pipeline_control.application.errors.execution import TrackingUncertainError
 from huginn.pipeline_control.application.read_models.executor_identity import (
     ExecutorIdentity,
 )
@@ -107,6 +111,44 @@ class Factory:
 
 def owner(*, invocation_id=None):
     return ExecutionOwner(uuid4(), uuid4(), invocation_id, "host-a", 101, "start-a")
+
+
+def test_heartbeat_logs_postgres_timeout_without_database_error_text(
+    monkeypatch, caplog
+):
+    session = Session()
+    guard = PostgresExecutionGuard(Factory(session))
+    execution = owner()
+    assert guard.acquire(execution)
+
+    def fail(*_args):
+        raise QueryCanceled("sensitive database detail")
+
+    monkeypatch.setattr(session, "execute", fail)
+    with pytest.raises(
+        TrackingUncertainError, match="execution_guard_heartbeat_failed"
+    ):
+        guard.heartbeat(execution.owner_id)
+
+    assert str(execution.execution_id) in caplog.text
+    assert "operation=verify_ownership" in caplog.text
+    assert "error=QueryCanceled sqlstate=57014" in caplog.text
+    assert "sensitive database detail" not in caplog.text
+
+
+def test_heartbeat_logs_lost_session_lock(caplog):
+    session = Session()
+    guard = PostgresExecutionGuard(Factory(session))
+    execution = owner()
+    assert guard.acquire(execution)
+    session.lock = False
+
+    with pytest.raises(
+        TrackingUncertainError, match="execution_guard_session_lock_lost"
+    ):
+        guard.heartbeat(execution.owner_id)
+
+    assert "reason=execution_guard_session_lock_lost" in caplog.text
 
 
 def test_acquire_takes_session_lock_before_committing_durable_owner():
