@@ -35,6 +35,8 @@ export function useBusinessCardSave(identity: Ref<string>) {
         await keep(scope, (saved) => ({ ...saved, business }));
       }
       if (changes.account) {
+        // The request carries the current session, so never send it for a different one.
+        if (scope.identity !== identity.value) throw new Error('The session changed.');
         const user = await updateAccount(changes.account);
         await keep(scope, (saved) => ({ ...saved, user }));
       }

@@ -218,10 +218,11 @@ async function submit() {
             :disabled="pending"
             :validation="icpValidation"
           />
-          <p v-for="conflict in icpConflicts" :key="conflict" class="field-error" role="alert">
-            {{ conflict }}
-          </p>
         </template>
+        <!-- Outside the steps: a refresh can add a conflict while Services is showing. -->
+        <p v-for="conflict in icpConflicts" :key="conflict" class="field-error" role="alert">
+          {{ conflict }}
+        </p>
       </div>
       <ActionFeedback :error="error" />
       <div class="profile-dialog-actions">

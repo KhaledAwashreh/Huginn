@@ -705,3 +705,42 @@ it('keeps the business-name field visible while the user corrects it after a ref
   await wrapper.get('#setup-business-name').setValue('F');
   expect(wrapper.find('#setup-business-name').exists()).toBe(true);
 });
+
+it('does not send the name change when the session changes after the business save', async () => {
+  const { wrapper } = setup();
+  await flushPromises();
+  const respond = state.request.getMockImplementation();
+  if (!respond) throw new Error('Expected the API mock');
+  state.request.mockImplementation(async (path, options) => {
+    const result = await respond(path, options);
+    if (path === '/api/v1/me/business' && options?.method === 'PATCH')
+      (state.session as { value: unknown }).value = {
+        account_id: 'account-2',
+        user_id: 'user-2',
+        csrf_token: 'csrf-2',
+      };
+    return result;
+  });
+  await wrapper.get('button[aria-label="Edit business card"]').trigger('click');
+  await wrapper.get('#card-tagline').setValue('Design leadership for B2B SaaS');
+  await wrapper.get('#card-last-name').setValue('Phillips-Smith');
+  await wrapper.get('[role="dialog"] form').trigger('submit');
+  await flushPromises();
+  expect(writes().map(([path]) => path)).toEqual(['/api/v1/me/business']);
+});
+
+it('explains a conflict that disables Save on the Services step', async () => {
+  const { wrapper, client } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit services"]').trigger('click');
+  await flushPromises();
+  state.db.ideal_client_profile = {
+    ...icp,
+    exclusions: [{ kind: 'industry', name: 'Software' }],
+  };
+  await refreshSaved(client);
+  const dialog = wrapper.get('[role="dialog"]');
+  expect(dialog.find('#service-description').exists()).toBe(true);
+  expect(dialog.get('button[aria-label="Save"]').attributes('disabled')).toBeDefined();
+  expect(dialog.text()).toContain('Software is both selected and excluded.');
+});
