@@ -39,9 +39,14 @@ const stepIndex = computed(() => steps.findIndex((item) => item.id === step.valu
 const nextStep = computed(() => steps[stepIndex.value + 1]?.id);
 const previousStep = computed(() => steps[stepIndex.value - 1]?.id);
 const stepHeading = ref<HTMLElement | null>(null);
-// Never hide a name that Save would still reject.
-const showBusinessName = computed(
+// Never hide a name that Save would still reject, and once shown, keep it while being edited.
+const showBusinessName = ref(false);
+watch(
   () => !props.saved.business.name || !draft.value.business_name.trim(),
+  (needed) => {
+    if (needed) showBusinessName.value = true;
+  },
+  { immediate: true },
 );
 const complete = computed(
   () =>

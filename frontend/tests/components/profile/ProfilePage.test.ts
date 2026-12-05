@@ -621,7 +621,7 @@ it('takes a business name saved meanwhile instead of blocking on a hidden field'
   state.db.business.name = 'Fluke Design';
   await refreshSaved(client);
   const dialog = wrapper.get('[role="dialog"]');
-  expect(dialog.find('#setup-business-name').exists()).toBe(false);
+  expect(dialog.get('#setup-business-name').element).toHaveProperty('value', 'Fluke Design');
   for (let step = 0; step < 3; step += 1) {
     await dialog.get('form').trigger('submit');
     await flushPromises();
@@ -692,4 +692,16 @@ it('keeps a confirmed card save in the profile when the refresh after it fails',
   await wrapper.get('[role="dialog"] form').trigger('submit');
   await flushPromises();
   expect(client.getQueryData<typeof saved>(setupKey)?.user.last_name).toBe('Phillips-Smith');
+});
+
+it('keeps the business-name field visible while the user corrects it after a refresh', async () => {
+  state.db.business.name = null;
+  const { wrapper, client } = setup();
+  await flushPromises();
+  await wrapper.get('button[aria-label="Edit services"]').trigger('click');
+  await wrapper.get('#setup-business-name').setValue('  ');
+  state.db.business.name = 'Fluke Design';
+  await refreshSaved(client);
+  await wrapper.get('#setup-business-name').setValue('F');
+  expect(wrapper.find('#setup-business-name').exists()).toBe(true);
 });
