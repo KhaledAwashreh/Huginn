@@ -55,21 +55,19 @@ it('starts from the saved service and ICP, or blanks when they are missing', () 
   });
 });
 
-it('keeps the saved identity and sends the edited service and ICP, never the email', () => {
+it('sends the edited service and ICP without account fields', () => {
   const draft = matchingSetupDraft(saved);
   draft.service_description = '  Research and design. ';
   draft.business_name = ' Fluke Studio ';
-  const request = matchingSetupRequest(saved, draft);
+  const request = matchingSetupRequest(draft);
   expect(request).toEqual({
     business_name: 'Fluke Studio',
-    your_name: 'Craig Phillips',
     service_description: 'Research and design.',
     ideal_client_profile: draft.ideal_client_profile,
   });
-  expect(request).not.toHaveProperty('email');
 });
 
 it('names a new ICP for the backend when the profile offers no name input', () => {
   const draft = matchingSetupDraft({ ...saved, ideal_client_profile: null });
-  expect(matchingSetupRequest(saved, draft).ideal_client_profile.name).toBe('Ideal clients');
+  expect(matchingSetupRequest(draft).ideal_client_profile.name).toBe('Ideal clients');
 });

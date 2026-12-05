@@ -215,3 +215,59 @@ test('the profile reads as a page and each section saves through its own dialog'
   await expect(page.getByRole('dialog', { name: 'Account', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('a Services save preserves a confirmed Account name after a failed profile refresh', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill('browser-config@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('browser-only-correct-horse-battery');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const profileLink = page.getByRole('link', { name: 'Profile', exact: true });
+  await expect(profileLink).toBeVisible();
+  const session = await (await page.request.get('/api/v1/sessions/current')).json();
+  const seed = await page.request.put('/api/v1/me/business/setup', {
+    headers: { 'X-CSRF-Token': session.csrf_token },
+    data: {
+      business_name: 'Design studio',
+      your_name: 'Bob Browser',
+      service_description: 'Initial service description.',
+      ideal_client_profile: { name: 'Ideal clients' },
+    },
+  });
+  expect(seed.status()).toBe(200);
+  const baseline = await seed.json();
+  const strategiesPath = '/api/v1/discovery-strategies?limit=100';
+  const strategies = (await (await page.request.get(strategiesPath)).json()).items;
+
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Bob Browser', exact: true })).toBeVisible();
+  await page.route('**/api/v1/me/business/setup', async (route) => {
+    if (route.request().method() === 'GET') await route.fulfill({ status: 503, json: {} });
+    else await route.continue();
+  });
+  await page.getByRole('button', { name: 'Bob Browser', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const account = page.getByRole('dialog', { name: 'Account', exact: true });
+  await account.getByLabel('First name', { exact: true }).fill('Robert');
+  await account.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByText('Your profile could not be refreshed.')).toBeVisible();
+  await expect(account.getByLabel('First name', { exact: true })).toBeEnabled();
+  await account.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(account).toHaveCount(0);
+  const confirmedUser = await (await page.request.get('/api/v1/me')).json();
+  expect(confirmedUser.first_name).toBe('Robert');
+
+  await page.getByRole('button', { name: 'Edit services', exact: true }).click();
+  const services = page.getByRole('dialog', { name: 'Services and ideal clients', exact: true });
+  await services.getByLabel('Services', { exact: true }).fill('Updated service description.');
+  await services.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(services).toHaveCount(0);
+  const after = await (await page.request.get('/api/v1/me/business/setup')).json();
+  expect(after.service_offering.id).toBe(baseline.service_offering.id);
+  expect(after.service_offering.description).toBe('Updated service description.');
+  expect(after.user).toEqual(confirmedUser);
+  expect(after.business).toEqual(baseline.business);
+  expect(after.ideal_client_profile).toEqual(baseline.ideal_client_profile);
+  expect((await (await page.request.get(strategiesPath)).json()).items).toEqual(strategies);
+});

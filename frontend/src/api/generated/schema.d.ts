@@ -1331,7 +1331,7 @@ export interface components {
             /** Service Description */
             service_description: string;
             /** Your Name */
-            your_name: string;
+            your_name?: string | null;
         };
         /** ChangeProspectStageRequest */
         ChangeProspectStageRequest: {

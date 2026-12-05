@@ -12,7 +12,7 @@ vi.mock('@/features/session/composables/useSession', () => ({
   }),
 }));
 
-it('marks the cached business setup stale after an account save, so its name is not reused', async () => {
+it('marks the cached business setup stale after an account save so Profile refreshes', async () => {
   const user = { id: 'user-1', first_name: 'Augusta', last_name: 'Lovelace' };
   state.request.mockResolvedValue(user);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

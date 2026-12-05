@@ -110,7 +110,7 @@ async function submit() {
   if (!checkServicesStep()) return goTo('services');
   if (icpConflicts.value.length) return;
   try {
-    await save.mutateAsync(matchingSetupRequest(props.saved, draft.value));
+    await save.mutateAsync(matchingSetupRequest(draft.value));
     emit('saved');
   } catch (failure) {
     if (failure instanceof ApiError && failure.status < 500) {

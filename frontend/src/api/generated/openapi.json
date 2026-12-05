@@ -452,14 +452,20 @@
             "type": "string"
           },
           "your_name": {
-            "minLength": 1,
-            "title": "Your Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Your Name"
           }
         },
         "required": [
           "business_name",
-          "your_name",
           "service_description",
           "ideal_client_profile"
         ],

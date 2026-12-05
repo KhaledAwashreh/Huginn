@@ -8,8 +8,7 @@ import type { BusinessSetup } from '../models/businessSetup';
 
 type BusinessCardChanges = ReturnType<typeof businessCardChanges>;
 
-// Business first, then the person. Each confirmed PATCH goes into the cache before the setup
-// is re-read, so a failed re-read can't leave a stale name for the next setup PUT to send.
+// Business first, then the person. Keep each confirmed PATCH visible if the setup refresh fails.
 export function useBusinessCardSave(identity: Ref<string>) {
   const session = useSession();
   const client = useQueryClient();

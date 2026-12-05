@@ -23,7 +23,7 @@ export function useAccount() {
     retry: false,
     onSuccess: async (saved) => {
       queryClient.setQueryData(queryKey.value, saved);
-      // The business setup caches the user too; a later setup save sends that name back.
+      // Profile displays the name from the business setup cache.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKey.value }),
         queryClient.invalidateQueries({ queryKey: ['business-setup'] }),

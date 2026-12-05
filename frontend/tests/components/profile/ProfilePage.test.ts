@@ -223,7 +223,6 @@ it('edits only the services, keeping the saved identity and ICP', async () => {
         method: 'PUT',
         body: {
           business_name: 'Fluke Design',
-          your_name: 'Craig Phillips',
           service_description: 'Research and product design.',
           ideal_client_profile: {
             name: 'Engineering teams',

@@ -25,13 +25,9 @@ export function matchingSetupDraft(saved: BusinessSetup): MatchingSetupDraft {
   };
 }
 
-export function matchingSetupRequest(
-  saved: BusinessSetup,
-  draft: MatchingSetupDraft,
-): BusinessSetupRequest {
+export function matchingSetupRequest(draft: MatchingSetupDraft): BusinessSetupRequest {
   return {
     business_name: draft.business_name.trim(),
-    your_name: `${saved.user.first_name} ${saved.user.last_name}`.trim(),
     service_description: draft.service_description.trim(),
     ideal_client_profile: {
       ...createIdealClientProfileDraft(draft.ideal_client_profile),

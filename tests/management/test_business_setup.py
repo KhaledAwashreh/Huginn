@@ -83,18 +83,19 @@ def test_setup_save_creates_pair_and_edits_same_records_with_persisted_readback(
         assert saved.status_code == 200, saved.text
         first = saved.json()
         changed = {
-            **PAYLOAD,
+            **{key: value for key, value in PAYLOAD.items() if key != "your_name"},
             "business_name": "Craig Phillips Design",
             "service_description": "Research and product design for startups.",
         }
         updated = _save(client, changed)
         assert updated.status_code == 200, updated.text
         second = updated.json()
+        assert second["user"] == first["user"]
         assert first["service_offering"]["id"] == second["service_offering"]["id"]
         assert (
             first["ideal_client_profile"]["id"] == second["ideal_client_profile"]["id"]
         )
-        assert _save(client, changed).status_code == 200
+        assert _save(client, {**changed, "your_name": None}).status_code == 200
         assert client.get("/api/v1/me/business/setup").json() == second
     with psycopg.connect(url) as conn:
         assert conn.execute(

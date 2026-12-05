@@ -102,7 +102,7 @@ class BusinessSetupService:
         principal: Principal,
         *,
         business_name: str,
-        your_name: str,
+        your_name: str | None = None,
         email: str | None = None,
         service_description: str,
         ideal_client_profile: IdealClientProfileChanges,
@@ -122,7 +122,6 @@ class BusinessSetupService:
         validate_icp_selection(
             values["industries"], values["geographies"], values["exclusions"]
         )
-        first_name, last_name = your_name.split(maxsplit=1)
         with self._uow_factory() as uow:
             businesses = self._businesses(uow)
             business_id = business_id_for_principal(principal, businesses)
@@ -143,26 +142,26 @@ class BusinessSetupService:
                     business_id,
                     BusinessChanges({"name": business_name}, frozenset({"name"})),
                 )
-            name_values = {
-                "first_name": first_name,
-                "last_name": last_name,
-            }
-            # Leave the existing first/last boundary alone when the displayed name is unchanged.
-            if your_name == f"{current.user.first_name} {current.user.last_name}":
-                name_values.pop("first_name")
-                name_values.pop("last_name")
-            name_values = {
-                key: value
-                for key, value in name_values.items()
-                if getattr(current.user, key) != value
-            }
-            user = (
-                self._users(uow).update(
-                    principal.user_id, UserChanges(name_values, frozenset(name_values))
-                )
-                if name_values
-                else current.user
-            )
+            user = current.user
+            # An explicit name preserves the original setup API's account-edit behavior.
+            if (
+                your_name is not None
+                and your_name != f"{user.first_name} {user.last_name}"
+            ):
+                first_name, last_name = your_name.split(maxsplit=1)
+                name_values = {
+                    key: value
+                    for key, value in {
+                        "first_name": first_name,
+                        "last_name": last_name,
+                    }.items()
+                    if getattr(user, key) != value
+                }
+                if name_values:
+                    user = self._users(uow).update(
+                        principal.user_id,
+                        UserChanges(name_values, frozenset(name_values)),
+                    )
             offerings, profiles = self._offerings(uow), self._profiles(uow)
             # A neutral hidden title makes ranking use the visible service description.
             if current.service_offering is None:
