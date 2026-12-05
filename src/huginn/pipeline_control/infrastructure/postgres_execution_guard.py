@@ -105,19 +105,55 @@ class PostgresExecutionGuard(ExecutionGuard):
             raise TrackingUncertainError("execution_guard_tracking_uncertain") from None
 
     def heartbeat(self, owner_id: UUID) -> None:
-        connection, _ = self._require_owner(owner_id)
+        try:
+            connection, owner = self._require_owner(owner_id)
+        except TrackingUncertainError as exc:
+            logger.warning(
+                "Execution guard heartbeat failed owner_id=%s operation=lookup_owner reason=%s",
+                owner_id,
+                exc,
+            )
+            raise
+
+        operation = "verify_ownership"
         try:
             self._require_session_lock(connection, owner_id)
+            operation = "update_heartbeat"
             alive = PostgresExecutionGuardRepository(connection).heartbeat(owner_id)
-            if not alive:
-                connection.rollback()
-                raise TrackingUncertainError("execution_guard_owner_changed")
-            connection.commit()
-        except TrackingUncertainError:
+            if alive:
+                operation = "commit_heartbeat"
+                connection.commit()
+                return
+
+            reason = "execution_guard_owner_changed"
+            logger.warning(
+                "Execution guard heartbeat failed execution_id=%s operation=%s reason=%s",
+                owner.execution_id,
+                operation,
+                reason,
+            )
+            operation = "rollback_heartbeat"
+            connection.rollback()
+        except TrackingUncertainError as exc:
+            logger.warning(
+                "Execution guard heartbeat failed execution_id=%s operation=%s reason=%s",
+                owner.execution_id,
+                operation,
+                exc,
+            )
             raise
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Execution guard heartbeat failed execution_id=%s operation=%s "
+                "error=%s sqlstate=%s",
+                owner.execution_id,
+                operation,
+                type(exc).__name__,
+                getattr(exc, "sqlstate", None) or "unavailable",
+            )
             self._rollback(connection)
             raise TrackingUncertainError("execution_guard_heartbeat_failed") from None
+        raise TrackingUncertainError(reason)
 
     def release(self, owner_id: UUID) -> bool:
         connection, _ = self._require_owner(owner_id)
