@@ -97,9 +97,13 @@ test('ordinary users cannot load admin projections or see admin navigation', asy
   await expect(page.getByRole('link', { name: 'Data collection', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Bob Browser' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Security', exact: true })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Admin', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Admin', exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   await page.goto(`/admin/pipeline/invocations/${savedInvocation}`);
   await expect(page.getByRole('heading', { name: 'Administrator access required' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pull data', exact: true })).toHaveCount(0);
@@ -222,7 +226,11 @@ test('the user menu opens admin tools and the top nav keeps navigation and draft
   ]);
   await expect(workspace.getByText('Data collection', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Bob Browser' }).click();
-  await page.getByRole('menuitem', { name: 'Admin', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Admin', exact: true })
+    .click();
   const settings = page.getByRole('dialog', { name: 'Admin', exact: true });
   await expect(settings.getByRole('heading', { name: 'Matchmaking', exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Open data collection', exact: true }).click();
@@ -281,11 +289,11 @@ test('the user menu opens admin tools and the top nav keeps navigation and draft
   await expect(page).toHaveURL(/\/prospects$/);
   await workspace.getByRole('link', { name: 'Profile', exact: true }).click();
   await expect(page).toHaveURL(/\/profile$/);
-  await page.getByLabel('Tell us about your service').fill('Unsaved business service draft.');
+  await page.getByRole('button', { name: 'Edit services', exact: true }).click();
+  const services = page.getByRole('dialog').getByLabel('Services', { exact: true });
+  await services.fill('Unsaved business service draft.');
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.goBack();
   await expect(page).toHaveURL(/\/profile$/);
-  await expect(page.getByLabel('Tell us about your service')).toHaveValue(
-    'Unsaved business service draft.',
-  );
+  await expect(services).toHaveValue('Unsaved business service draft.');
 });

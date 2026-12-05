@@ -11,6 +11,8 @@ import { mergeCollectedValues } from '../forms/collectedOptionSelection';
 const props = withDefaults(
   defineProps<{
     errors?: string[];
+    /** Profile steps show only the control: helper labels become screen-reader only. */
+    compact?: boolean;
     disabled?: boolean;
     options?: ConfigurationOption[];
     state?: 'loading' | 'error' | 'ready';
@@ -47,8 +49,13 @@ function update(selected: string[]): void {
 </script>
 <template>
   <fieldset class="rows">
-    <legend>Company sizes</legend>
-    <label id="icp-company-sizes-label" for="icp-company-sizes">Company size bands</label>
+    <legend>{{ compact ? 'Company size' : 'Company sizes' }}</legend>
+    <label
+      id="icp-company-sizes-label"
+      for="icp-company-sizes"
+      :class="{ 'visually-hidden': compact }"
+      >Company size bands</label
+    >
     <LoadingState v-if="state === 'loading'" message="Loading collected company size coverage…" />
     <ErrorState
       v-else-if="state === 'error'"
@@ -67,7 +74,7 @@ function update(selected: string[]): void {
       :aria-describedby="errors?.some(Boolean) ? 'size-errors' : undefined"
       @update:model-value="update"
     />
-    <p v-if="values.length === 0" class="note">
+    <p v-if="values.length === 0 && !compact" class="note">
       No size bands selected. Recommendations will not filter by company size.
     </p>
     <div v-if="errors?.some(Boolean)" id="size-errors">

@@ -63,3 +63,14 @@ export function websiteLabel(value: string): string {
     .replace(/^https?:\/\//, '')
     .replace(/\/$/, '');
 }
+
+export type IcpTagGroup = { label: string; tags: string[] };
+
+export function icpTagGroups(icp: Icp): IcpTagGroup[] {
+  return [
+    { label: 'Industries', tags: icp.industries.map((item) => item.name) },
+    { label: 'Company size', tags: icp.company_sizes.map((item) => `${item.band} employees`) },
+    { label: 'Locations', tags: icp.geographies.map((item) => item.value) },
+    { label: 'Excluding', tags: icpExclusions(icp) },
+  ].filter((group) => group.tags.length > 0);
+}

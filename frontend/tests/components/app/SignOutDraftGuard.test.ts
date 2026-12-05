@@ -96,7 +96,12 @@ async function mountWorkspace(save = vi.fn().mockResolvedValue(response)) {
   const wrapper = mount(harness, {
     global: {
       plugins: [PrimeVue, router],
-      stubs: { AppNavigation: navigationStub, Menu: menuStub, SettingsDialog: true },
+      stubs: {
+        AppNavigation: navigationStub,
+        Menu: menuStub,
+        SettingsDialog: true,
+        VerifyEmailBanner: true,
+      },
     },
   });
   return { router, wrapper };

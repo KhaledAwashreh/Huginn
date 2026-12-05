@@ -2,12 +2,13 @@
 import { computed, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
 import Menu from 'primevue/menu';
-import { LogOut, ShieldCheck, UserRound, Wrench } from '@lucide/vue';
+import { LogOut, Settings, UserRound } from '@lucide/vue';
 import { ApiError } from '../../api/apiError';
 import { useAccount } from '../../features/configuration/account/composables/useAccount';
 import { useSession } from '../../features/session/composables/useSession';
 import type { SettingsSection } from '../../shared/navigation/settingsSections';
 import { workspaceLandingPath } from '../../shared/navigation/workspaceLanding';
+import { initials } from '../../shared/lib/initials';
 
 const emit = defineEmits<{ open: [section: SettingsSection] }>();
 const session = useSession();
@@ -24,19 +25,12 @@ const nameParts = computed(() => {
   return data ? [data.first_name.trim(), data.last_name.trim()].filter(Boolean) : [];
 });
 const name = computed(() => nameParts.value.join(' ') || 'Your account');
-const initials = computed(() =>
-  nameParts.value
-    .map((part) => [...part][0])
-    .join('')
-    .toUpperCase(),
-);
+const avatarInitials = computed(() => initials(nameParts.value));
+const email = computed(() => account.data.value?.email ?? '');
 
+// Settings is the one entry point; Admin is a section inside it (DESIGN.md, Navigation).
 const items = computed(() => [
-  { label: 'Profile', lucide: UserRound, command: () => void router.push('/profile') },
-  { label: 'Security', lucide: ShieldCheck, command: () => emit('open', 'security') },
-  ...(session.isAdministrator.value
-    ? [{ label: 'Admin', lucide: Wrench, command: () => emit('open', 'admin') }]
-    : []),
+  { label: 'Settings', lucide: Settings, command: () => emit('open', 'account') },
   { separator: true },
   { label: 'Sign out', lucide: LogOut, command: () => void signOut() },
 ]);
@@ -77,7 +71,7 @@ async function signOut(): Promise<void> {
       @click="menu?.toggle($event)"
     >
       <span class="avatar" aria-hidden="true">
-        <template v-if="initials">{{ initials }}</template>
+        <template v-if="avatarInitials">{{ avatarInitials }}</template>
         <UserRound v-else :size="18" />
       </span>
       <span class="visually-hidden">{{ name }}</span>
@@ -94,7 +88,14 @@ async function signOut(): Promise<void> {
     >
       <template #start>
         <div class="identity">
-          <span class="identity-name">{{ name }}</span>
+          <span class="avatar" aria-hidden="true">
+            <template v-if="avatarInitials">{{ avatarInitials }}</template>
+            <UserRound v-else :size="18" />
+          </span>
+          <span class="identity-text">
+            <span class="identity-name">{{ name }}</span>
+            <span v-if="email" class="identity-email">{{ email }}</span>
+          </span>
         </div>
       </template>
       <template #item="{ item, props }">
@@ -137,11 +138,28 @@ async function signOut(): Promise<void> {
   color: var(--color-surface);
 }
 .identity {
-  padding: var(--space-2) var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
+}
+.identity .avatar {
+  flex: none;
+}
+.identity-text {
+  display: grid;
+  min-width: 0;
 }
 .identity-name {
   font-weight: 600;
+}
+.identity-email {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-menu-item {
   display: flex;

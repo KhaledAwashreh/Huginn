@@ -14,6 +14,8 @@ import { industryIdentity } from '../forms/icpSelectionConflicts';
 const props = withDefaults(
   defineProps<{
     errors?: string[];
+    /** Profile steps show only the control: helper labels become screen-reader only. */
+    compact?: boolean;
     disabled?: boolean;
     options?: ConfigurationOption[];
     state?: 'loading' | 'error' | 'ready';
@@ -66,7 +68,9 @@ function update(selected: string[]): void {
 <template>
   <fieldset class="rows">
     <legend>Industries</legend>
-    <label id="icp-industries-label" for="icp-industries">Collected industry options</label>
+    <label id="icp-industries-label" for="icp-industries" :class="{ 'visually-hidden': compact }"
+      >Collected industry options</label
+    >
     <LoadingState v-if="state === 'loading'" message="Loading collected industries…" />
     <ErrorState
       v-else-if="state === 'error'"
@@ -108,12 +112,14 @@ function update(selected: string[]): void {
     <div v-if="errors?.some(Boolean)" id="industry-errors">
       <FieldFeedback v-for="(message, index) in errors" :key="index" :message="message" />
     </div>
-    <p v-if="values.length === 0" class="note">
-      No industries selected. Recommendations will not filter by industry.
-    </p>
-    <p class="note">
-      Company counts describe collected coverage. They do not predict combined ICP matches.
-    </p>
+    <template v-if="!compact">
+      <p v-if="values.length === 0" class="note">
+        No industries selected. Recommendations will not filter by industry.
+      </p>
+      <p class="note">
+        Company counts describe collected coverage. They do not predict combined ICP matches.
+      </p>
+    </template>
   </fieldset>
 </template>
 <style scoped>

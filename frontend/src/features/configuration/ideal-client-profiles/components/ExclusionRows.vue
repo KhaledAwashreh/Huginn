@@ -25,6 +25,8 @@ const props = withDefaults(
     state?: 'loading' | 'error' | 'ready';
     blockedIndustries?: string[];
     blockedCountries?: string[];
+    /** Profile steps show only the controls: the legend and helper labels become screen-reader only. */
+    compact?: boolean;
   }>(),
   {
     errors: () => [],
@@ -138,7 +140,7 @@ function setCompany(index: number, id: string): void {
 </script>
 <template>
   <fieldset class="rows">
-    <legend>Exclusions</legend>
+    <legend :class="{ 'visually-hidden': compact }">Exclusions</legend>
     <section class="group" aria-labelledby="excluded-industries-label">
       <h3 id="excluded-industries-label">Industries</h3>
       <LoadingState v-if="state === 'loading'" message="Loading collected industries…" />
@@ -150,7 +152,10 @@ function setCompany(index: number, id: string): void {
         v-else-if="state === 'ready' && industryOptions.length === 0"
         message="No industries have been collected yet."
       />
-      <label id="icp-excluded-industries-label" for="icp-excluded-industries"
+      <label
+        id="icp-excluded-industries-label"
+        for="icp-excluded-industries"
+        :class="{ 'visually-hidden': compact }"
         >Collected industries to exclude</label
       >
       <MultiSelect
@@ -188,7 +193,10 @@ function setCompany(index: number, id: string): void {
     </section>
     <section class="group" aria-labelledby="excluded-countries-label">
       <h3 id="excluded-countries-label">Countries</h3>
-      <label id="icp-excluded-countries-label" for="icp-excluded-countries"
+      <label
+        id="icp-excluded-countries-label"
+        for="icp-excluded-countries"
+        :class="{ 'visually-hidden': compact }"
         >Collected countries to exclude</label
       >
       <MultiSelect
@@ -253,7 +261,10 @@ function setCompany(index: number, id: string): void {
           @click="removeCompany(index)"
         />
       </div>
-      <EmptyState v-if="companyRows.length === 0" message="No company exclusions selected." />
+      <EmptyState
+        v-if="companyRows.length === 0 && !compact"
+        message="No company exclusions selected."
+      />
       <Button
         type="button"
         severity="secondary"
@@ -280,17 +291,20 @@ function setCompany(index: number, id: string): void {
         />
       </div>
     </section>
-    <p class="notice">
-      Industry and country exclusions use collected options. Company search covers the authenticated
-      public Gold directory; saved unavailable companies remain selected until removed.
-    </p>
-    <p class="notice">
-      Any matching company, industry, or country exclusion excludes that company.
-    </p>
-    <p class="notice">
-      Company counts describe collected coverage; they do not predict combined ICP matches.
-    </p>
-    <p class="notice">Region filters and exclusions are not supported. Use explicit countries.</p>
+    <template v-if="!compact">
+      <p class="notice">
+        Industry and country exclusions use collected options. Company search covers the
+        authenticated public Gold directory; saved unavailable companies remain selected until
+        removed.
+      </p>
+      <p class="notice">
+        Any matching company, industry, or country exclusion excludes that company.
+      </p>
+      <p class="notice">
+        Company counts describe collected coverage; they do not predict combined ICP matches.
+      </p>
+      <p class="notice">Region filters and exclusions are not supported. Use explicit countries.</p>
+    </template>
   </fieldset>
 </template>
 <style scoped>

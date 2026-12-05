@@ -14,10 +14,15 @@ Surfaces are white with restrained borders. Status always includes text.
    home. Pages that the navigation already names keep their h1 for screen readers only.
 2. The top bar shows the current page's title and breadcrumbs from route metadata.
    `PageHeader` publishes the title through the key in `src/shared/navigation/pageTitle.ts`.
-3. Settings is a modal, not a page. The user menu or a page opens it at a section (Account,
-   ICP definition, Security and, for administrators, Admin) through `openSettingsKey`. Its
+3. Settings is a modal, not a page, and the user menu's one Settings item is its entry
+   point. The menu shows the avatar, name and email, then Settings and Sign out. Settings
+   opens at Account; a page can open it at a section (Account, Security and, for
+   administrators, Admin) through `openSettingsKey`. Its
    body scrolls inside the modal, and it asks before discarding unsaved changes. Admin
    tools are full pages that open behind it.
+4. An unverified account sees a banner under the navigation on every page, since
+   verification gates weekly recommendations. Its Open Security button opens Settings at
+   Security.
 
 ## Matches
 
@@ -28,12 +33,24 @@ Surfaces are white with restrained borders. Status always includes text.
 
 ## Profile
 
-1. Profile reads as a business page; items are edited in dialogs, not inline.
-2. About, Services, Skills and the ICP tile are backed by the API. The ICP tile and its
-   add action open the settings modal.
-3. A section whose load fails shows ErrorState with a retry, never its empty placeholder.
-4. A service change that ends in a 5xx or network error has an uncertain outcome, so the
-   dialog asks for a refresh before any retry.
+1. Profile reads as a page, not a form: a business card (name, title or tagline, initials
+   avatar, business name and location), then Services, then the ICP as tags. No input is
+   visible at rest, and the account email lives in Settings only.
+2. Each section is one click target that opens a dialog for that section only. Hover and
+   keyboard focus reveal an Edit affordance; touch screens show it always.
+3. The card saves the person through `PATCH /me` and the business through
+   `PATCH /me/business`. Services and ICP share one fixed-size dialog over the business
+   setup `PUT`, in three steps: Services, Clients (industries, company sizes, countries)
+   and Exclusions (industries, countries, companies). Each step is a heading, one line of
+   description and its inputs, with no extra labels or help text. The dialog does not ask
+   for an ICP name; a new ICP is saved as "Ideal clients". Services opens it on step 1,
+   Ideal clients on step 2; all steps share one draft. Until a business name, service and
+   ICP all exist, each step leads on to the next, and Save returns to whichever step is
+   incomplete ("Set up matching").
+4. A section whose load fails shows ErrorState with a retry, never its empty placeholder.
+5. A dialog asks before discarding changes, including on Escape and route changes. Escape
+   while a select has focus is left to the select (PrimeVue marks it handled), so it
+   never closes the dialog; Escape anywhere else in the form does.
 
 ## Disabled until backend
 
@@ -41,8 +58,7 @@ UI without a backend stays visible but disabled rather than pretending to work.
 
 1. Controls are native disabled buttons with `title="Coming soon"`, gated on the single
    constant in `src/shared/availability/awaitingBackend.ts`.
-2. This covers match thumbs up and down, and on Profile the business card, Leadership,
-   Clients and Links, including their add and row actions.
+2. This covers match thumbs up and down.
 3. Copy with no data states what is true ("Client list is coming soon."), not a promise
    the user can act on. ICP annotations are hidden while empty.
 4. These features hold in-memory state only. Nothing about them is written to
