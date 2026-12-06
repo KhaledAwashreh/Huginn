@@ -57,14 +57,12 @@ body {
   margin: 0;
 }
 
-button,
-input,
-select,
-textarea {
+/* Primitives ([data-slot], ADR-0020) set their own type and focus styles. */
+:where(button, input, select, textarea):where(:not([data-slot])) {
   font: inherit;
 }
 
-:where(button, input, select, textarea, a, [tabindex]):focus-visible {
+:where(button, input, select, textarea, a, [tabindex]):where(:not([data-slot])):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   box-shadow: var(--focus-ring);

@@ -1,0 +1,176 @@
+/* Tailwind CSS v4 entry for the shadcn-vue primitives (ADR-0020), adapted from
+   Design Studio's styles/globals.css (MIT, DESIGN_STUDIO_LICENSE).
+
+   While PrimeVue screens remain, three things differ from Studio's globals.css:
+   1. No global preflight. The reset below applies only to [data-slot] elements.
+   2. Utilities are generated only for the @source folders, so a class name in an
+      existing template can never pick up a Tailwind utility by accident.
+   3. No html/body rules, so the page font and background stay as tokens.css sets them.
+   Revisit all three when PrimeVue is removed ("UI foundation 4"). */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import 'tw-animate-css';
+@import './studio-theme.css';
+
+@source '../ui/primitives';
+@source '../../dev';
+
+/* Dark mode follows a .dark class or data-color-mode="dark" on any ancestor;
+   a data-color-mode="light" scope inside a dark page stays light. */
+@custom-variant dark (
+  &:where(.dark, .dark *, [data-color-mode='dark'], [data-color-mode='dark'] *):not(
+      :where([data-color-mode='light'], [data-color-mode='light'] *)
+    )
+);
+
+/* State variants the shadcn-vue Nova components use, from shadcn-vue's dist/tailwind.css. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-selected {
+  &:where([data-selected='true']) {
+    @slot;
+  }
+}
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-active {
+  &:where([data-state='active']),
+  &:where([data-active]:not([data-active='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+/* Map the variables in studio-theme.css to Tailwind color utilities. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+}
+
+/* Info colors (used by Alert). studio-theme.css overrides them for dark mode. */
+@theme {
+  --color-info: oklch(0.96 0.025 250);
+  --color-info-foreground: oklch(0.38 0.11 250);
+  --color-info-border: oklch(0.78 0.08 250);
+}
+
+/* Menu hover: keep the highlighted item visible even when the page lost focus. */
+@layer components {
+  :is([data-slot^='dropdown-menu-'])[data-highlighted] {
+    @apply bg-accent text-accent-foreground;
+  }
+  :is([data-slot^='dropdown-menu-'])[data-highlighted][data-variant='destructive'] {
+    @apply bg-destructive/10 text-destructive dark:bg-destructive/20;
+  }
+}
+
+/* Preflight, scoped to the primitives (see note 1 above). */
+@layer base {
+  :where([data-slot]),
+  :where([data-slot])::before,
+  :where([data-slot])::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+    @apply border-border outline-ring/50;
+  }
+  :where([data-slot]) {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  :where(h1, h2, h3, h4, h5, h6, p)[data-slot] {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  :where(button, input)[data-slot] {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    font-feature-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background-color: transparent;
+    border-radius: 0;
+    appearance: none;
+  }
+  :where(img, svg)[data-slot],
+  :where([data-slot]) :where(svg) {
+    display: block;
+    vertical-align: middle;
+  }
+}
+
+/* Unlayered, so it outranks tokens.css's light color-scheme only under .dark. */
+html.dark {
+  color-scheme: dark;
+}

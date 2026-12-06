@@ -5,6 +5,7 @@ import App from './app/App.vue';
 import { router } from './app/router';
 import { queryClient } from './app/queryClient';
 import { huginnPreset } from './shared/theme/preset';
+import './shared/theme/ui.css';
 import './shared/theme/tokens.css';
 
 createApp(App)
