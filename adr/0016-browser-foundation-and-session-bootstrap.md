@@ -1,6 +1,6 @@
 # 0016: Browser foundation and session bootstrap
 
-Status: Accepted
+Status: Accepted (component library choice superseded by 0020)
 Date: 2026-10-08
 Deciders: Khaled Awashreh
 
