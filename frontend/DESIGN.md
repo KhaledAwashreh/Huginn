@@ -3,7 +3,7 @@
 ## Foundation
 
 Use the MIT PrimeVue 4 Aura preset with a dark green primary action. The application
-tokens in `src/shared/theme/tokens.css` define system sans typography, 16px body,
+tokens in `src/shared/theme/tokens.css` define Geist typography (Studio's `--font-sans`), 16px body,
 14px helper/status text, 24px page titles, 1.5 line height, a 4px spacing rhythm,
 8px radii and a 1120px main column. The sign-in card is at most 400px wide.
 Surfaces are white with restrained borders. Status always includes text.
@@ -26,7 +26,11 @@ is removed, both systems coexist:
    Add a folder there before using utility classes in it.
 4. There is no global preflight; the reset applies to `[data-slot]` elements only,
    and `tokens.css` leaves their type and focus styles alone.
-5. `npm run dev` serves `/ui-preview.html`, a dev-only page showing every primitive
+5. The user menu's Dark mode item is disabled with "Coming soon" until UI foundation 4,
+   gated on `src/shared/availability/colorModeSwitch.ts`. Flipping that constant turns on
+   `src/shared/theme/colorMode.ts`: a stored choice, else the system preference, applied
+   as the `dark` class. The label names the mode a click switches to.
+6. `npm run dev` serves `/ui-preview.html`, a dev-only page showing every primitive
    in light and dark mode. It is not part of the production build.
 
 ## Shell
@@ -36,7 +40,7 @@ is removed, both systems coexist:
 2. The top bar shows the current page's title and breadcrumbs from route metadata.
    `PageHeader` publishes the title through the key in `src/shared/navigation/pageTitle.ts`.
 3. Settings is a modal, not a page, and the user menu's one Settings item is its entry
-   point. The menu shows the avatar, name and email, then Settings and Sign out. Settings
+   point. The menu shows the avatar, name and email, then Settings, Dark mode and Sign out. Settings
    opens at Account; a page can open it at a section (Account, Security and, for
    administrators, Admin) through `openSettingsKey`. Its
    body scrolls inside the modal, and it asks before discarding unsaved changes. Admin

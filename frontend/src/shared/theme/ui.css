@@ -13,6 +13,8 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @import 'tw-animate-css';
 @import './studio-theme.css';
+/* Studio's theme loads upright Geist only; the profile placeholders use italic. */
+@import '@fontsource-variable/geist/wght-italic.css';
 
 @source '../ui/primitives';
 @source '../../dev';
