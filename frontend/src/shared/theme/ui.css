@@ -3,8 +3,9 @@
 
    While PrimeVue screens remain, three things differ from Studio's globals.css:
    1. No global preflight. The reset below applies only to [data-slot] elements.
-   2. Utilities are generated only for the @source folders, so a class name in an
-      existing template can never pick up a Tailwind utility by accident.
+   2. Utilities are generated only for classes found in the @source folders. A
+      generated utility still applies wherever its class name appears, so a
+      matching class in another template (sr-only, for one) picks it up too.
    3. No html/body rules, so the page font and background stay as tokens.css sets them.
    Revisit all three when PrimeVue is removed ("UI foundation 4"). */
 @layer theme, base, components, utilities;
@@ -19,8 +20,10 @@
 @source '../ui/primitives';
 @source '../../dev';
 
-/* Dark mode follows a .dark class or data-color-mode="dark" on any ancestor;
-   a data-color-mode="light" scope inside a dark page stays light. */
+/* Dark mode follows a .dark class or data-color-mode="dark" on any ancestor.
+   Only dark: utilities honour a data-color-mode="light" scope inside a dark page;
+   the studio-theme.css tokens do not reset there, so nested light scopes are
+   unsupported for now. */
 @custom-variant dark (
   &:where(.dark, .dark *, [data-color-mode='dark'], [data-color-mode='dark'] *):not(
       :where([data-color-mode='light'], [data-color-mode='light'] *)

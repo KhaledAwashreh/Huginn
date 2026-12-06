@@ -30,7 +30,7 @@
     "@lucide/vue": "1.57.0",
     "@primeuix/themes": "1.2.5",
     "@tanstack/vue-query": "5.104.1",
-    "@vueuse/core": "15.1.0",
+    "@vueuse/core": "14.4.0",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "primevue": "4.5.5",

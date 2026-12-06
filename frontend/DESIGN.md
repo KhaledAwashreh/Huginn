@@ -26,11 +26,16 @@ is removed, both systems coexist:
    Add a folder there before using utility classes in it.
 4. There is no global preflight; the reset applies to `[data-slot]` elements only,
    and `tokens.css` leaves their type and focus styles alone.
-5. The user menu's Dark mode item is disabled with "Coming soon" until UI foundation 4,
+5. `tokens.css` is unlayered, so its rules outrank Tailwind utilities on primitives
+   regardless of specificity (for example the form rules setting `min-width: 0` and
+   `max-width: 100%` on inputs). A primitive that needs a different value inside such
+   a form must override it in plain CSS until UI foundation 4 moves `tokens.css` into a
+   layer.
+6. The user menu's Dark mode item is disabled with "Coming soon" until UI foundation 4,
    gated on `src/shared/availability/colorModeSwitch.ts`. Flipping that constant turns on
    `src/shared/theme/colorMode.ts`: a stored choice, else the system preference, applied
    as the `dark` class. The label names the mode a click switches to.
-6. `npm run dev` serves `/ui-preview.html`, a dev-only page showing every primitive
+7. `npm run dev` serves `/ui-preview.html`, a dev-only page showing every primitive
    in light and dark mode. It is not part of the production build.
 
 ## Shell

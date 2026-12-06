@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
   /* Geist, from studio-theme.css (ADR-0020). */
-  font-family: var(--font-sans);
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
   font-size: 16px;
   line-height: 1.5;
   font-synthesis: none;
