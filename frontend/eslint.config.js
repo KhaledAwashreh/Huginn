@@ -31,6 +31,14 @@ export default tseslint.config(
     },
   },
   {
+    // shadcn-vue primitives (ADR-0020) keep upstream names (Button, Input) and an optional `class` prop.
+    files: ['src/shared/ui/primitives/**/*.vue'],
+    rules: {
+      'vue/multi-word-component-names': 'off',
+      'vue/require-default-prop': 'off',
+    },
+  },
+  {
     files: ['**/*.ts', '**/*.vue'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',

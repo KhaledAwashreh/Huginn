@@ -8,6 +8,27 @@ tokens in `src/shared/theme/tokens.css` define system sans typography, 16px body
 8px radii and a 1120px main column. The sign-in card is at most 400px wide.
 Surfaces are white with restrained borders. Status always includes text.
 
+## Primitives (transition to Studio)
+
+ADR-0020 moves the UI to shadcn-vue (Reka UI, Nova style), Tailwind CSS v4 and
+Hugeicons with the Design Studio look. Until every screen moves across and PrimeVue
+is removed, both systems coexist:
+
+1. New UI uses the primitives in `src/shared/ui/primitives` (button, input, label,
+   dropdown-menu, dialog, sheet, tabs, tooltip, avatar) and Hugeicons from
+   `@hugeicons/core-free-icons` through `HugeiconsIcon`. Add more with
+   `npx shadcn-vue@latest add <name>`, then match the classes to the Studio kit.
+   Generated files that forward props to Reka fail `exactOptionalPropertyTypes`; mark
+   that one element with the same `@vue-expect-error` comment the others use.
+2. Studio tokens live in `src/shared/theme/studio-theme.css` (verbatim); the Tailwind
+   entry is `src/shared/theme/ui.css`. Dark mode is the `dark` class on `<html>`.
+3. Tailwind generates utilities only for the `@source` folders listed in `ui.css`.
+   Add a folder there before using utility classes in it.
+4. There is no global preflight; the reset applies to `[data-slot]` elements only,
+   and `tokens.css` leaves their type and focus styles alone.
+5. `npm run dev` serves `/ui-preview.html`, a dev-only page showing every primitive
+   in light and dark mode. It is not part of the production build.
+
 ## Shell
 
 1. The top navigation holds the brand, Matches, Profile and the user menu. Matches is
