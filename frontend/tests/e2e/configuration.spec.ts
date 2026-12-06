@@ -23,7 +23,11 @@ test('the user menu leads to Settings, which opens at the account email', async 
   await page.locator('.user-menu-trigger').click();
   const menu = page.locator('.user-menu-popup');
   await expect(menu.locator('.identity')).toContainText('browser-config@example.test');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Settings', 'Sign out']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Settings', 'Dark mode', 'Sign out']);
+  await expect(menu.getByRole('menuitem', { name: 'Dark mode', exact: true })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   await menu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Account', exact: true });
   await expect(settings.getByLabel('Login email', { exact: true })).toHaveValue(
