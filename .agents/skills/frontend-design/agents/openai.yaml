@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontend Design"
+  short_description: "Design usable interfaces and consistent visual systems"
+  default_prompt: "Use $frontend-design to design or refine this interface within the existing stack and product scope."
