@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
-import Menu from 'primevue/menu';
-import { LogOut, Settings, UserRound } from '@lucide/vue';
+import Menu, { type MenuPassThroughMethodOptions } from 'primevue/menu';
+import { LogOut, Moon, Settings, Sun, UserRound } from '@lucide/vue';
 import { ApiError } from '../../api/apiError';
 import { useAccount } from '../../features/configuration/account/composables/useAccount';
 import { useSession } from '../../features/session/composables/useSession';
 import type { SettingsSection } from '../../shared/navigation/settingsSections';
 import { workspaceLandingPath } from '../../shared/navigation/workspaceLanding';
 import { initials } from '../../shared/lib/initials';
+import { useColorMode } from '../../shared/theme/colorMode';
 
 const emit = defineEmits<{ open: [section: SettingsSection] }>();
 const session = useSession();
@@ -19,6 +20,7 @@ const menuId = useId();
 const expanded = ref(false);
 const signingOut = ref(false);
 const message = ref('');
+const colorMode = useColorMode();
 
 const nameParts = computed(() => {
   const data = account.data.value;
@@ -31,9 +33,23 @@ const email = computed(() => account.data.value?.email ?? '');
 // Settings is the one entry point; Admin is a section inside it (DESIGN.md, Navigation).
 const items = computed(() => [
   { label: 'Settings', lucide: Settings, command: () => emit('open', 'account') },
+  {
+    label: colorMode.label.value,
+    lucide: colorMode.mode.value === 'dark' ? Sun : Moon,
+    disabled: !colorMode.available,
+    hint: colorMode.available ? undefined : 'Coming soon',
+    command: () => colorMode.toggle(),
+  },
   { separator: true },
   { label: 'Sign out', lucide: LogOut, command: () => void signOut() },
 ]);
+
+// PrimeVue names the menuitem from its label only; announce the hint too.
+// context.item is the raw model item (primevue/menu Menuitem.getPTOptions).
+function itemPassThrough({ context }: MenuPassThroughMethodOptions) {
+  const hint: unknown = context.item?.hint;
+  return typeof hint === 'string' ? { 'aria-description': hint } : {};
+}
 
 async function signOut(): Promise<void> {
   if (signingOut.value) return;
@@ -83,6 +99,7 @@ async function signOut(): Promise<void> {
       popup
       append-to="self"
       class="user-menu-popup"
+      :pt="{ item: itemPassThrough }"
       @show="expanded = true"
       @hide="expanded = false"
     >
@@ -102,6 +119,7 @@ async function signOut(): Promise<void> {
         <a v-bind="props.action" class="user-menu-item">
           <component :is="item.lucide" :size="18" :stroke-width="1.75" aria-hidden="true" />
           <span>{{ item.label }}</span>
+          <span v-if="item.hint" class="user-menu-hint">{{ item.hint }}</span>
         </a>
       </template>
     </Menu>
@@ -168,6 +186,11 @@ async function signOut(): Promise<void> {
 }
 .user-menu-item svg {
   color: var(--color-text-muted);
+}
+.user-menu-hint {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
 }
 .user-menu-error {
   position: absolute;

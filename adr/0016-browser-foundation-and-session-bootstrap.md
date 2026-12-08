@@ -70,3 +70,5 @@ mutations. Invalidate query data and pending reads on identity/proof changes.
 1. [ADR-0015](0015-management-fastapi-runtime.md).
 2. [Approved foundation design](../openspec/changes/web-ui-foundation/design.md).
 3. [Runtime and rollback runbook](../docs/web-ui-foundation.md).
+4. The component library choice (PrimeVue) is superseded by
+   [ADR-0020](0020-shadcn-vue-tailwind-ui-foundation.md); the rest stands.

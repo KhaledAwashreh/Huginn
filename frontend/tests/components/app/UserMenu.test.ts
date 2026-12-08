@@ -29,8 +29,12 @@ async function renderMenu() {
             v-for="item in model.filter((entry) => !entry.separator)"
             :key="item.label"
             class="menu-item"
+            :disabled="item.disabled"
             @click="item.command()"
-          >{{ item.label }}</button></div>`,
+          ><span class="menu-label">{{ item.label }}</span><span
+            v-if="item.hint"
+            class="menu-hint"
+          >{{ item.hint }}</span></button></div>`,
         },
       },
     },
@@ -69,8 +73,24 @@ it('shows the avatar, name and email, then Settings, which opens the Account sec
   expect(menu.get('.identity .avatar').text()).toBe('AL');
   expect(menu.get('.identity-name').text()).toBe('Ada Lovelace');
   expect(menu.get('.identity-email').text()).toBe('ada@example.test');
-  expect(menu.findAll('.menu-item').map((item) => item.text())).toEqual(['Settings', 'Sign out']);
+  expect(menu.findAll('.menu-item').map((item) => item.get('.menu-label').text())).toEqual([
+    'Settings',
+    'Dark mode',
+    'Sign out',
+  ]);
   await menu.get('.menu-item').trigger('click');
   expect(menu.emitted('open')).toEqual([['account']]);
+  menu.unmount();
+});
+
+it('shows Dark mode disabled as coming soon until every screen supports it', async () => {
+  const menu = await renderMenu();
+  const darkMode = menu
+    .findAll('.menu-item')
+    .find((item) => item.get('.menu-label').text() === 'Dark mode');
+
+  expect(darkMode?.attributes('disabled')).toBeDefined();
+  expect(darkMode?.get('.menu-hint').text()).toBe('Coming soon');
+  expect(document.documentElement.classList.contains('dark')).toBe(false);
   menu.unmount();
 });
