@@ -1,38 +1,24 @@
 schema: spec-driven
 
 context: |
-  Huginn is a client-discovery tool for independent service providers: it ingests public
-  startup signals (hiring, funding) and scores them against a user's ICP to produce a
-  weekly lead digest. Tech stack: Python, one Postgres database (bronze/silver/gold ELT
-  schemas + a separate operational schema). Single user for now; the domain model is
-  multi-user from day one.
+  Huginn is a client-discovery tool with an authenticated Vue workspace and
+  opt-in weekly delivery. Its Python backend uses one PostgreSQL database
+  with bronze, silver, and gold ELT schemas and separate operational storage.
 
-  Before proposing a change, read `docs/architecture.md` — it is the
-  authoritative, current-state architecture (pipeline, ingestion, entity resolution,
-  scoring phasing, data model, open items). Supporting detail lives in
-  `architecture-notes/` (pipeline standards, the ELT/scoring design session, and the
-  Databricks/Kimball/dbt/Fivetran industry references this design is checked against).
-  `docs/entities.md` is the domain schema in progress. The Huginn Concept Doc (Confluence,
-  https://kawashreh.atlassian.net/wiki/spaces/Huginn/pages/917506/Huginn+Concept+Doc) is the
-  product vision; Huginn Diagrams (Confluence,
-  https://kawashreh.atlassian.net/wiki/spaces/Huginn/pages/950273/Huginn+Diagrams) is
-  superseded by the arch doc wherever the two disagree.
+  Read AGENTS.md, CLAUDE.md, and the relevant sections of docs/architecture.md
+  before proposing a change. Use docs/entities.md and adr/ for domain
+  contracts and settled design decisions. The architecture document records
+  current behavior and product boundaries.
 
-  Known, deliberate constraints: no CRM/outreach automation, no chatbot UI in this phase,
-  no scraped LinkedIn/person-level data from third parties, no real-time alerts (weekly
-  batch only), no ML/graph-based scoring — a hand-authored heuristic only. v0 scoring
-  ranks by recency alone; a weighted composite (v1) is explicitly deferred pending real
-  filtered-data volume, not to be guessed at in a proposal.
+  Organize code by existing responsibility. Models and policies stay
+  independent of IO, application services use protocols, and entry points
+  select concrete adapters. Specify observable acceptance criteria at
+  the normal entry points and identify the verification needed for any
+  changes to persisted data or its lineage.
 
-  Tracked tech debt and research debt (tools adopted without deep review, patterns worth
-  learning, open design gaps) live in Jira epic KAN-16, not in this repo.
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+  Keep scratch plans, raw data, and review evidence in ignored local
+  storage. Use the approved OpenSpec artifacts to describe the change.
+  Track tech debt and research debt in Jira epic KAN-16.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

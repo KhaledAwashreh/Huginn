@@ -1,7 +1,8 @@
 # Huginn agent instructions
 
 Read `CLAUDE.md` for adopted code/design standards and verification commands, and
-the relevant sections of `docs/architecture.md` before changing a layer.
+the relevant sections of `docs/architecture.md` before changing a layer. See
+`README.md` for the shared Claude Code and Codex workflows.
 
 ## Organization is a requirement
 

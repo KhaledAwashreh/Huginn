@@ -50,10 +50,10 @@ topic, per `learning-items/template.md`. Local for now, syncs to Jira later.
    testable without a live database wherever possible, every module under
    `bronze/`, `silver/`, `gold/`, and `ops/` is 100% DB-free and tested that
    way on purpose.
-5. **TDD is mandatory, not a preference.** Failing test first, watch it
-   fail, minimal code to pass. Use `superpowers:test-driven-development` for
-   the mechanics; that skill covers the testing discipline, it knows nothing
-   about this repo's conventions, this document covers that half.
+5. **TDD is mandatory for behavior changes.** Write a failing test, watch it
+   fail for the expected reason, make the smallest change that passes, and
+   rerun the relevant tests. The repo's `build-task` skill covers verification
+   at the normal entry point.
 6. **Scope discipline.** Implement exactly what the ticket asks. If a
    ticket's own description overlaps another ticket's stated scope (it
    happens, KAN-27 vs KAN-28 already did), build only your ticket's part and
@@ -114,7 +114,7 @@ autonomous run as a fact about the run, not as a credit to a model.
 
 ## Working on a ticket
 
-Follow `~/.claude/skills/build-task/SKILL.md`. In short: resolve scope from
+Follow `.agents/skills/build-task/SKILL.md` (also available as `/build-task` in Claude Code). In short: resolve scope from
 the ticket and the build plan, don't build against an undefined contract,
 verify before claiming done, review before handing back, checkpoint as an
 artifact rather than only chat text. Never assert a test, database, or Jira
