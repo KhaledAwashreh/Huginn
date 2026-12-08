@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
-import Menu from 'primevue/menu';
-import { LogOut, ShieldCheck, UserRound, Wrench } from '@lucide/vue';
+import Menu, { type MenuPassThroughMethodOptions } from 'primevue/menu';
+import { LogOut, Moon, Settings, Sun, UserRound } from '@lucide/vue';
 import { ApiError } from '../../api/apiError';
 import { useAccount } from '../../features/configuration/account/composables/useAccount';
 import { useSession } from '../../features/session/composables/useSession';
 import type { SettingsSection } from '../../shared/navigation/settingsSections';
 import { workspaceLandingPath } from '../../shared/navigation/workspaceLanding';
+import { initials } from '../../shared/lib/initials';
+import { useColorMode } from '../../shared/theme/colorMode';
 
 const emit = defineEmits<{ open: [section: SettingsSection] }>();
 const session = useSession();
@@ -18,28 +20,36 @@ const menuId = useId();
 const expanded = ref(false);
 const signingOut = ref(false);
 const message = ref('');
+const colorMode = useColorMode();
 
 const nameParts = computed(() => {
   const data = account.data.value;
   return data ? [data.first_name.trim(), data.last_name.trim()].filter(Boolean) : [];
 });
 const name = computed(() => nameParts.value.join(' ') || 'Your account');
-const initials = computed(() =>
-  nameParts.value
-    .map((part) => [...part][0])
-    .join('')
-    .toUpperCase(),
-);
+const avatarInitials = computed(() => initials(nameParts.value));
+const email = computed(() => account.data.value?.email ?? '');
 
+// Settings is the one entry point; Admin is a section inside it (DESIGN.md, Navigation).
 const items = computed(() => [
-  { label: 'Profile', lucide: UserRound, command: () => void router.push('/profile') },
-  { label: 'Security', lucide: ShieldCheck, command: () => emit('open', 'security') },
-  ...(session.isAdministrator.value
-    ? [{ label: 'Admin', lucide: Wrench, command: () => emit('open', 'admin') }]
-    : []),
+  { label: 'Settings', lucide: Settings, command: () => emit('open', 'account') },
+  {
+    label: colorMode.label.value,
+    lucide: colorMode.mode.value === 'dark' ? Sun : Moon,
+    disabled: !colorMode.available,
+    hint: colorMode.available ? undefined : 'Coming soon',
+    command: () => colorMode.toggle(),
+  },
   { separator: true },
   { label: 'Sign out', lucide: LogOut, command: () => void signOut() },
 ]);
+
+// PrimeVue names the menuitem from its label only; announce the hint too.
+// context.item is the raw model item (primevue/menu Menuitem.getPTOptions).
+function itemPassThrough({ context }: MenuPassThroughMethodOptions) {
+  const hint: unknown = context.item?.hint;
+  return typeof hint === 'string' ? { 'aria-description': hint } : {};
+}
 
 async function signOut(): Promise<void> {
   if (signingOut.value) return;
@@ -77,7 +87,7 @@ async function signOut(): Promise<void> {
       @click="menu?.toggle($event)"
     >
       <span class="avatar" aria-hidden="true">
-        <template v-if="initials">{{ initials }}</template>
+        <template v-if="avatarInitials">{{ avatarInitials }}</template>
         <UserRound v-else :size="18" />
       </span>
       <span class="visually-hidden">{{ name }}</span>
@@ -89,18 +99,27 @@ async function signOut(): Promise<void> {
       popup
       append-to="self"
       class="user-menu-popup"
+      :pt="{ item: itemPassThrough }"
       @show="expanded = true"
       @hide="expanded = false"
     >
       <template #start>
         <div class="identity">
-          <span class="identity-name">{{ name }}</span>
+          <span class="avatar" aria-hidden="true">
+            <template v-if="avatarInitials">{{ avatarInitials }}</template>
+            <UserRound v-else :size="18" />
+          </span>
+          <span class="identity-text">
+            <span class="identity-name">{{ name }}</span>
+            <span v-if="email" class="identity-email">{{ email }}</span>
+          </span>
         </div>
       </template>
       <template #item="{ item, props }">
         <a v-bind="props.action" class="user-menu-item">
           <component :is="item.lucide" :size="18" :stroke-width="1.75" aria-hidden="true" />
           <span>{{ item.label }}</span>
+          <span v-if="item.hint" class="user-menu-hint">{{ item.hint }}</span>
         </a>
       </template>
     </Menu>
@@ -137,11 +156,28 @@ async function signOut(): Promise<void> {
   color: var(--color-surface);
 }
 .identity {
-  padding: var(--space-2) var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
+}
+.identity .avatar {
+  flex: none;
+}
+.identity-text {
+  display: grid;
+  min-width: 0;
 }
 .identity-name {
   font-weight: 600;
+}
+.identity-email {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-menu-item {
   display: flex;
@@ -150,6 +186,11 @@ async function signOut(): Promise<void> {
 }
 .user-menu-item svg {
   color: var(--color-text-muted);
+}
+.user-menu-hint {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
 }
 .user-menu-error {
   position: absolute;

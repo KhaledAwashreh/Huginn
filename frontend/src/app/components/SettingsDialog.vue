@@ -3,8 +3,12 @@ import { computed, ref, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
-import { ShieldCheck, Wrench, X } from '@lucide/vue';
+import { ShieldCheck, UserRound, Wrench, X } from '@lucide/vue';
+import AccountForm from '../../features/configuration/account/components/AccountForm.vue';
 import AccountSecurityPanel from '../../features/configuration/account/components/AccountSecurityPanel.vue';
+import { useAccount } from '../../features/configuration/account/composables/useAccount';
+import ErrorState from '../../shared/ui/ErrorState.vue';
+import LoadingState from '../../shared/ui/LoadingState.vue';
 import { useSession } from '../../features/session/composables/useSession';
 import type { SettingsSection } from '../../shared/navigation/settingsSections';
 
@@ -19,9 +23,17 @@ const visible = defineModel<boolean>('visible', { required: true });
 const section = defineModel<SettingsSection>('section', { required: true });
 const session = useSession();
 const router = useRouter();
+const { account } = useAccount();
+const accountForm = ref<InstanceType<typeof AccountForm> | null>(null);
 const securityPanel = ref<InstanceType<typeof AccountSecurityPanel> | null>(null);
 
 const sections = computed<SectionOption[]>(() => [
+  {
+    value: 'account',
+    label: 'Account',
+    description: 'Your login email, which is also where your matches are delivered.',
+    icon: UserRound,
+  },
   {
     value: 'security',
     label: 'Security',
@@ -40,7 +52,7 @@ const sections = computed<SectionOption[]>(() => [
     : []),
 ]);
 const current = computed(
-  // Security remains available if admin access is removed while Settings is open.
+  // Account remains available if admin access is removed while Settings is open.
   () =>
     sections.value.find((option) => option.value === section.value) ??
     (sections.value[0] as SectionOption),
@@ -63,7 +75,7 @@ const adminTools = [
 ];
 
 async function canLeaveSection(): Promise<boolean> {
-  const form = securityPanel.value;
+  const form = accountForm.value ?? securityPanel.value;
   return form ? await form.canClose() : true;
 }
 
@@ -125,7 +137,25 @@ async function openAdminTool(path: string): Promise<void> {
         </header>
 
         <div class="settings-body">
-          <AccountSecurityPanel v-if="current.value === 'security'" ref="securityPanel" />
+          <template v-if="current.value === 'account'">
+            <AccountForm
+              v-if="account.data.value"
+              ref="accountForm"
+              :account="account.data.value"
+            />
+            <ErrorState
+              v-else-if="account.isError.value"
+              message="Account details could not be loaded."
+            >
+              <Button
+                label="Retry account"
+                :disabled="account.isFetching.value"
+                @click="account.refetch()"
+              />
+            </ErrorState>
+            <LoadingState v-else message="Loading account…" />
+          </template>
+          <AccountSecurityPanel v-else-if="current.value === 'security'" ref="securityPanel" />
           <div v-else class="admin-tools">
             <article v-for="tool in adminTools" :key="tool.to" class="admin-tool">
               <h3>{{ tool.title }}</h3>

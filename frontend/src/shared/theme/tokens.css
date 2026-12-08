@@ -1,12 +1,7 @@
 :root {
   color-scheme: light;
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  /* Geist, from studio-theme.css (ADR-0020). */
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
   font-size: 16px;
   line-height: 1.5;
   font-synthesis: none;
@@ -57,14 +52,12 @@ body {
   margin: 0;
 }
 
-button,
-input,
-select,
-textarea {
+/* Primitives ([data-slot], ADR-0020) set their own type and focus styles. */
+:where(button, input, select, textarea):where(:not([data-slot])) {
   font: inherit;
 }
 
-:where(button, input, select, textarea, a, [tabindex]):focus-visible {
+:where(button, input, select, textarea, a, [tabindex]):where(:not([data-slot])):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   box-shadow: var(--focus-ring);

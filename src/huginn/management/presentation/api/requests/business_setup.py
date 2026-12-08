@@ -11,14 +11,14 @@ from huginn.management.presentation.api.requests.ideal_client_profile import (
 
 class BusinessSetupUpdateRequest(RequestModel):
     business_name: NonBlankText
-    your_name: NonBlankText
+    your_name: NonBlankText | None = None
     email: Email | None = None
     service_description: NonBlankText
     ideal_client_profile: IdealClientProfileCreateRequest
 
     @field_validator("your_name")
     @classmethod
-    def require_first_and_last_name(cls, value: str) -> str:
-        if len(value.split(maxsplit=1)) < 2:
+    def require_first_and_last_name(cls, value: str | None) -> str | None:
+        if value is not None and len(value.split(maxsplit=1)) < 2:
             raise ValueError("Enter your first and last name")
         return value

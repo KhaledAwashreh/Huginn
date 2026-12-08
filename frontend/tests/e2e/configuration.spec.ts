@@ -11,10 +11,37 @@ async function login(page: Page, email: string): Promise<void> {
 }
 async function openSecurity(page: Page): Promise<void> {
   await page.locator('.user-menu-trigger').click();
-  await page.getByRole('menuitem', { name: 'Security', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Security', exact: true })
+    .click();
 }
 
-test('legacy configuration links lead to the single profile form', async ({ page }) => {
+test('the user menu leads to Settings, which opens at the account email', async ({ page }) => {
+  await login(page, 'browser-config@example.test');
+  await page.locator('.user-menu-trigger').click();
+  const menu = page.locator('.user-menu-popup');
+  await expect(menu.locator('.identity')).toContainText('browser-config@example.test');
+  await expect(menu.getByRole('menuitem')).toHaveCount(3);
+  expect(
+    await menu.getByRole('menuitem').evaluateAll((items) => items.map((item) => item.ariaLabel)),
+  ).toEqual(['Settings', 'Dark mode', 'Sign out']);
+  const darkMode = menu.getByRole('menuitem', { name: 'Dark mode', exact: true });
+  await expect(darkMode).toHaveAttribute('aria-disabled', 'true');
+  await expect(darkMode.getByText('Coming soon', { exact: true })).toBeVisible();
+  await expect(darkMode).toHaveAttribute('aria-description', 'Coming soon');
+  await expect(menu.getByRole('menuitem', { name: 'Settings', exact: true })).not.toHaveAttribute(
+    'aria-description',
+  );
+  await menu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Account', exact: true });
+  await expect(settings.getByLabel('Login email', { exact: true })).toHaveValue(
+    'browser-config@example.test',
+  );
+});
+
+test('legacy configuration links lead to the profile page', async ({ page }) => {
   await login(page, 'browser-config@example.test');
   for (const path of [
     '/account',
@@ -27,7 +54,9 @@ test('legacy configuration links lead to the single profile form', async ({ page
     await page.goto(path);
     await expect(page).toHaveURL(/\/profile$/);
     await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save profile', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Edit business card', exact: true }),
+    ).toBeVisible();
   }
   await expect(page.getByRole('combobox', { name: 'Discovery strategy', exact: true })).toHaveCount(
     0,
