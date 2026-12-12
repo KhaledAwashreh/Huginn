@@ -16,7 +16,8 @@ one raw-content-fetch method its mechanism actually needs.
 
 from __future__ import annotations
 
-from typing import Protocol
+from datetime import date, datetime
+from typing import Any, Protocol
 
 from huginn.elt.ingestion.models import RawRecord
 
@@ -148,3 +149,15 @@ class YcKeyStore(Protocol):
 
     def read(self) -> str | None: ...
     def write(self, key: str) -> None: ...
+
+
+class TechEuSourcePort(Protocol):
+    """Bounded provider API contract used by Tech.eu collection orchestration."""
+
+    attempts: int
+
+    def set_attempt_budget(self, total_attempts: int | None) -> None: ...
+
+    def seed(self, from_date: date, to_date: date, after: str | None) -> Any: ...
+    def changes(self, feed: str, since: datetime, after: str | None) -> Any: ...
+    def profile(self, company_id: str) -> dict[str, Any]: ...

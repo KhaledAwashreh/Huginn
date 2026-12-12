@@ -10,7 +10,9 @@ would otherwise sit.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Sequence
+from typing import Any
 
 
 def normalize_field(value: str) -> str:
@@ -53,3 +55,11 @@ def compute_content_hash(
 
     joined = "\x1f".join(normalized_values)
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()
+
+
+def compute_exact_payload_hash(payload: dict[str, Any]) -> str:
+    """Hash canonical JSON without normalizing raw source values."""
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
