@@ -130,6 +130,10 @@ does not occur in this codebase today.
    3. `silver.source_currentness.eu_startups` also depends on
       `silver.eu_startups_staging`, so it is skipped after a failure.
    4. The run still records the failed and skipped rows and exits non-zero.
+   5. Known limit: all three sources still share one resolution batch. An
+      unreadable EU-Startups staging table, or stored EU-Startups rows that
+      trip the ADR-0018 regression guard, can still stop resolution for HN
+      and YC.
 
 ## Pros and Cons of the Options
 
