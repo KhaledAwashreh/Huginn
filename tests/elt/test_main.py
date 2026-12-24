@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from huginn.config import Config
+from huginn.elt import materialization
 from huginn.elt.__main__ import build_stages
 from huginn.ops.job_runs import JobRun
 from huginn.pipeline_control.infrastructure import elt_pipeline_executor
@@ -100,3 +101,71 @@ def test_eu_startups_is_staged_before_resolution_when_it_succeeds(monkeypatch):
     )
     assert set(statuses.values()) == {"succeeded"}
     assert exit_status == 0
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "failed", "skipped"])
+def test_resolution_reads_eu_startups_only_after_staging_succeeded(
+    monkeypatch, outcome
+):
+    reads: list[str] = []
+
+    class FakeResolutionRepository:
+        def __init__(self, _database_url: str) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc_info) -> None:
+            pass
+
+        def read_hn_postings(self) -> list:
+            reads.append("hn")
+            return []
+
+        def read_yc_listings(self) -> list:
+            reads.append("yc")
+            return []
+
+        def read_eu_startups_listings(self) -> list:
+            reads.append("eu_startups")
+            return []
+
+        def read_domain_normalized_identities(self, _keys) -> list:
+            return []
+
+    def load(_loader) -> int:
+        if outcome == "failed":
+            raise RuntimeError("EU-Startups staging failed")
+        return 0
+
+    monkeypatch.setattr(
+        materialization, "PostgresSignalResolutionRepository", FakeResolutionRepository
+    )
+    monkeypatch.setattr(materialization.EuStartupsStagingLoader, "load", load)
+    by_name = {
+        stage.name: stage
+        for stage in build_stages(
+            Config(
+                database_url="postgresql://example.invalid/huginn",
+                yc_algolia_api_key="test-key",
+            )
+        )
+    }
+
+    if outcome != "skipped":
+        try:
+            by_name["silver.eu_startups_staging"].run()
+        except RuntimeError:
+            assert outcome == "failed"
+    by_name["silver.signal_resolution"].run()
+
+    expected = ["hn", "yc"]
+    if outcome == "succeeded":
+        expected.append("eu_startups")
+    assert reads == expected
+
+    # The success is consumed: it never carries over to a later resolution.
+    reads.clear()
+    by_name["silver.signal_resolution"].run()
+    assert reads == ["hn", "yc"]

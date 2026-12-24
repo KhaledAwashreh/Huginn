@@ -125,15 +125,17 @@ does not occur in this codebase today.
    Gold, or the HN and YC reconciles.
    1. It still runs before resolution in stage order, so a successful run
       resolves this run's EU-Startups rows.
-   2. When it fails, resolution reads the EU-Startups rows an earlier run
-      left in Silver, which are idempotent to re-resolve (Driver 3).
+   2. Resolution includes EU-Startups rows only if
+      `silver.eu_startups_staging` succeeded in the same run. After a failed
+      or skipped staging it neither reads nor rewrites them, because
+      re-resolving during a transient reachability failure could downgrade
+      a valid identity and drop its current evidence.
    3. `silver.source_currentness.eu_startups` also depends on
       `silver.eu_startups_staging`, so it is skipped after a failure.
    4. The run still records the failed and skipped rows and exits non-zero.
-   5. Known limit: all three sources still share one resolution batch. An
-      unreadable EU-Startups staging table, or stored EU-Startups rows that
-      trip the ADR-0018 regression guard, can still stop resolution for HN
-      and YC.
+   5. Known limit: when EU-Startups staging succeeds, all three sources
+      share one resolution batch, so EU-Startups rows that trip the
+      ADR-0018 regression guard still stop resolution for HN and YC.
 
 ## Pros and Cons of the Options
 

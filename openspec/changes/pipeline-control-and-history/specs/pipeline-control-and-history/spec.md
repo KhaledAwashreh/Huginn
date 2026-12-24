@@ -62,7 +62,7 @@ Managed execution SHALL run the currently implemented full pipeline for HN, YC, 
 
 #### Scenario: EU-Startups fails independently
 - **WHEN** EU-Startups ingestion or staging fails and HN and YC staging succeed
-- **THEN** shared Silver resolution, manual review, Gold, and the HN and YC currentness stages still run, EU-Startups currentness is skipped, and the invocation still reports the EU-Startups failure.
+- **THEN** shared Silver resolution, manual review, Gold, and the HN and YC currentness stages still run, resolution neither reads nor rewrites EU-Startups rows, EU-Startups currentness is skipped, and the invocation still reports the EU-Startups failure.
 
 ### Requirement: Explicit invocation linkage
 Every stage and ingestion-source execution in a managed run SHALL carry its invocation ID. Source records SHALL additionally identify their parent stage execution. Distinct source/stage names SHALL remain distinct identities; grouping SHALL not be inferred from timestamps, source text, or adjacent row order. Legacy unlinked job rows SHALL remain readable in their original form but SHALL not be attributed to a fabricated invocation.
