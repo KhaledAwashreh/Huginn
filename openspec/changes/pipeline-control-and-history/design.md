@@ -43,7 +43,7 @@ Add a singleton `ops.pipeline_execution_guard` row with owner UUID, execution UU
 | `silver.hn_staging` | `ingestion` | Silver |
 | `silver.yc_staging` | `ingestion` | Silver |
 | `silver.eu_startups_staging` | `ingestion.eu_startups` | Silver |
-| `silver.signal_resolution` | all three staging stages | Silver |
+| `silver.signal_resolution` | `silver.hn_staging`, `silver.yc_staging` (adr/0014 consequence 7) | Silver |
 | `silver.manual_review` | `silver.signal_resolution` | Silver; queueing only |
 | `gold.company` | `silver.signal_resolution` | Gold |
 | `gold.company_signal` | `silver.signal_resolution`, `gold.company` | Gold |

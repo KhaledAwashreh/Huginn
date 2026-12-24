@@ -257,6 +257,7 @@ def test_eu_startups_listing_flows_from_bronze_through_gold(
 
         statuses = run_stages(
             [
+                Stage("silver.eu_startups_staging", lambda: 0),
                 Stage("gold.company_signal", lambda: 0),
                 Stage(
                     "silver.source_currentness.hn",
@@ -268,6 +269,7 @@ def test_eu_startups_listing_flows_from_bronze_through_gold(
             RecordingWriter(),
         )
         assert statuses == {
+            "silver.eu_startups_staging": "succeeded",
             "gold.company_signal": "succeeded",
             "silver.source_currentness.hn": "failed",
             "silver.source_currentness.eu_startups": "succeeded",

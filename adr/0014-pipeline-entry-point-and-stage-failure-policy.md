@@ -119,6 +119,18 @@ does not occur in this codebase today.
    real but bounded cost: a skipped stage produces no fresher output this
    run, it does not lose or corrupt what a prior run already wrote.
 
+7. Amended 2026-12-25: `silver.signal_resolution` depends on
+   `silver.hn_staging` and `silver.yc_staging` only. EU-Startups is not a
+   dependency, so its failure no longer blocks resolution, manual review,
+   Gold, or the HN and YC reconciles.
+   1. It still runs before resolution in stage order, so a successful run
+      resolves this run's EU-Startups rows.
+   2. When it fails, resolution reads the EU-Startups rows an earlier run
+      left in Silver, which are idempotent to re-resolve (Driver 3).
+   3. `silver.source_currentness.eu_startups` also depends on
+      `silver.eu_startups_staging`, so it is skipped after a failure.
+   4. The run still records the failed and skipped rows and exits non-zero.
+
 ## Pros and Cons of the Options
 
 ### Option 1: dependency-aware skip-on-failure (chosen)

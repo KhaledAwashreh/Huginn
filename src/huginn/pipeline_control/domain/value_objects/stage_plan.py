@@ -67,7 +67,7 @@ SUPPORTED_STAGE_PLAN = StagePlan(
         StageDescriptor(
             "silver.signal_resolution",
             5,
-            ("silver.hn_staging", "silver.yc_staging", "silver.eu_startups_staging"),
+            ("silver.hn_staging", "silver.yc_staging"),
             "silver",
         ),
         StageDescriptor(
@@ -95,7 +95,7 @@ SUPPORTED_STAGE_PLAN = StagePlan(
         StageDescriptor(
             "silver.source_currentness.eu_startups",
             11,
-            ("gold.company_signal",),
+            ("gold.company_signal", "silver.eu_startups_staging"),
             "silver",
         ),
     )

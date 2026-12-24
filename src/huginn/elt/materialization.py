@@ -70,10 +70,14 @@ def build_eu_startups_materialization_stages(
                 )
             return int(report["completed_count"])
 
+        depends_on: tuple[str, ...] = ("gold.company_signal",)
+        if source == "eu_startups":
+            # Never reconcile EU-Startups over a failed staging, adr/0014.
+            depends_on += ("silver.eu_startups_staging",)
         return Stage(
             name=f"silver.source_currentness.{source}",
             run=reconcile,
-            depends_on=("gold.company_signal",),
+            depends_on=depends_on,
         )
 
     stages = [
