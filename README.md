@@ -47,18 +47,18 @@ that reads the same instructions.
 | Task | Claude Code | Codex |
 | --- | --- | --- |
 | Draft an engineering ticket or QA handoff | `/technical-writing` | `$technical-writing` |
-| Explore or stress-test a design | `/opsx:explore`, `/grilling` | `$openspec-explore`, `$grilling` |
-| Draft or revise an OpenSpec change | `/opsx:propose`, `/opsx:update` | `$openspec-propose`, `$openspec-update-change` |
-| Implement and test agreed scope | `/build-task`, `/opsx:apply` | `$build-task`, `$openspec-apply-change` |
+| Explore or stress-test a design | `/openspec-explore`, `/grilling` | `$openspec-explore`, `$grilling` |
+| Draft or revise an OpenSpec change | `/openspec-propose`, `/openspec-update-change` | `$openspec-propose`, `$openspec-update-change` |
+| Implement and test agreed scope | `/build-task`, `/openspec-apply-change` | `$build-task`, `$openspec-apply-change` |
 | Design and verify a frontend change | `/frontend-design` | `$frontend-design` |
 | Review scope or check branch readiness | `/scope-and-reuse-review`, `/pre-mr-review` | `$scope-and-reuse-review`, `$pre-mr-review` |
-| Sync or archive a completed OpenSpec change | `/opsx:sync`, `/opsx:archive` | `$openspec-sync-specs`, `$openspec-archive-change` |
+| Sync or archive a completed OpenSpec change | `/openspec-sync-specs`, `/openspec-archive-change` | `$openspec-sync-specs`, `$openspec-archive-change` |
 
-The OpenSpec entry points were generated with CLI 1.12.0. Install it with
-`npm install -g @fission-ai/openspec@1.12.0`. To refresh both sets during a
-tooling upgrade, run `openspec init --tools claude,codex --profile core` in a
-scratch directory and review the generated diff before copying the entry
-points. Keep Huginn's context in `openspec/config.yaml`.
+The OpenSpec entry points were generated with CLI 2.4.2. Install it with
+`npm install -g @fission-ai/openspec@2.4.2`. To refresh them during a tooling
+upgrade, run `openspec update --dry-run`, then `openspec update`, and review
+the diff. Claude Code reads them through links into `.agents/skills`.
+Keep Huginn's context in `openspec/config.yaml`.
 
 Install RTK for the shell command convention and run
 `scripts/install-git-hooks.sh` to install the repository's local checks. The
