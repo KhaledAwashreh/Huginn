@@ -127,12 +127,14 @@ class SignalResolver:
     def __init__(self, repository: SignalResolutionRepositoryPort) -> None:
         self._repository = repository
 
-    def resolve_all(self) -> int:
+    def resolve_all(self, *, include_eu_startups: bool = True) -> int:
         """Resolve and upsert every staged signal from every source,
         returning the count of rows upserted (always equals the input
         count; the write executes on every row even when nothing
         changed). A source cohort exceeding the ADR-0018 downgrade limit raises
         before any upsert, so a rejected batch returns no successful count.
+        `include_eu_startups=False` neither reads nor rewrites EU-Startups
+        rows, adr/0014 consequence 7.
 
         Staging reads and guarded writes open two separate connection scopes rather than
         one shared scope, so `resolve_signal()`'s network call (Jira
@@ -160,8 +162,9 @@ class SignalResolver:
             staged_signals = (
                 self._repository.read_hn_postings()
                 + self._repository.read_yc_listings()
-                + self._repository.read_eu_startups_listings()
             )
+            if include_eu_startups:
+                staged_signals += self._repository.read_eu_startups_listings()
 
         return self._resolve_staged_signals(staged_signals, method_name="resolve_all")
 

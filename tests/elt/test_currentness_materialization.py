@@ -14,10 +14,14 @@ def test_full_pipeline_reconciles_each_source_after_gold_materialization():
         )
     )
     by_name = {stage.name: stage for stage in stages}
-    for source in ("hn", "yc", "eu_startups"):
+    for source in ("hn", "yc"):
         assert by_name[f"silver.source_currentness.{source}"].depends_on == (
             "gold.company_signal",
         )
+    assert by_name["silver.source_currentness.eu_startups"].depends_on == (
+        "gold.company_signal",
+        "silver.eu_startups_staging",
+    )
     assert tuple(by_name) == tuple(stage.name for stage in SUPPORTED_STAGE_PLAN.stages)
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -257,6 +258,7 @@ def test_eu_startups_listing_flows_from_bronze_through_gold(
 
         statuses = run_stages(
             [
+                Stage("silver.eu_startups_staging", lambda: 0),
                 Stage("gold.company_signal", lambda: 0),
                 Stage(
                     "silver.source_currentness.hn",
@@ -268,6 +270,7 @@ def test_eu_startups_listing_flows_from_bronze_through_gold(
             RecordingWriter(),
         )
         assert statuses == {
+            "silver.eu_startups_staging": "succeeded",
             "gold.company_signal": "succeeded",
             "silver.source_currentness.hn": "failed",
             "silver.source_currentness.eu_startups": "succeeded",
@@ -277,3 +280,82 @@ def test_eu_startups_listing_flows_from_bronze_through_gold(
             "WHERE source_stable_id = %s",
             (stable_id,),
         ).fetchone() == (1,)
+
+
+@pytest.mark.parametrize("outcome", ["failed", "skipped"])
+def test_unsuccessful_eu_staging_leaves_existing_eu_resolution_untouched(
+    eu_pipeline_database_url: str, monkeypatch, outcome: str
+):
+    database_url = eu_pipeline_database_url
+    stable_id = f"isolation-{uuid.uuid4().hex}"
+    domain = f"{stable_id}.example"
+    listing_url = f"https://www.eu-startups.com/directory/{stable_id}/"
+    html = _FIXTURE.read_text(encoding="utf-8").replace(
+        "https://thebrightroom.de", f"https://{domain}"
+    )
+    payload = {
+        "url": listing_url,
+        "html": html,
+        "lastmod": "2026-09-01T07:37:16+00:00",
+    }
+    reachable = True
+    monkeypatch.setattr(
+        signal_resolution,
+        "check_domain_reachable",
+        lambda _domain, timeout=5.0: reachable,
+    )
+    with psycopg.connect(database_url) as conn:
+        conn.execute(
+            "INSERT INTO bronze.web_scrape_ingest "
+            "(source, stable_id, payload, content_hash, run_id) "
+            "VALUES ('eu_startups', %s, %s, %s, %s)",
+            (stable_id, psycopg.types.json.Jsonb(payload), stable_id, uuid.uuid4()),
+        )
+    config = Config(database_url=database_url, yc_algolia_api_key="test")
+
+    def build() -> list[Stage]:
+        return build_eu_startups_materialization_stages(
+            config, resolution_dependencies=(), include_manual_review=False
+        )
+
+    for stage in build():
+        stage.run()
+
+    def snapshot() -> tuple[object, object]:
+        with psycopg.connect(database_url) as conn:
+            return (
+                conn.execute(
+                    "SELECT to_jsonb(r)::text FROM silver.resolved_signals r "
+                    "WHERE source = 'eu_startups'"
+                ).fetchall(),
+                conn.execute(
+                    "SELECT to_jsonb(e)::text FROM gold.current_source_evidence e "
+                    "WHERE source_stable_id = %s",
+                    (stable_id,),
+                ).fetchall(),
+            )
+
+    before = snapshot()
+    assert len(before[0]) == 1
+    assert len(before[1]) == 1
+
+    def fail_load(_loader) -> int:
+        raise RuntimeError("EU-Startups staging failed")
+
+    monkeypatch.setattr(materialization.EuStartupsStagingLoader, "load", fail_load)
+    reachable = False
+    staging, resolution = build()[:2]
+    if outcome == "skipped":
+        staging = replace(staging, depends_on=("never",))
+
+    class RecordingWriter:
+        def write(self, _job_run):
+            pass
+
+    statuses = run_stages([staging, resolution], RecordingWriter())
+
+    assert statuses == {
+        "silver.eu_startups_staging": outcome,
+        "silver.signal_resolution": "succeeded",
+    }
+    assert snapshot() == before

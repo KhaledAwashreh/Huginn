@@ -105,7 +105,6 @@ def build_stages(config: Config) -> list[Stage]:
         resolution_dependencies=(
             "silver.hn_staging",
             "silver.yc_staging",
-            "silver.eu_startups_staging",
         ),
     )
 
@@ -166,10 +165,8 @@ def build_stages(config: Config) -> list[Stage]:
         Stage(
             name="silver.signal_resolution",
             run=eu_stages[1].run,
-            # resolve_all reads all three staging tables in one batch. Until
-            # resolution is split into per-source stages, each loader is a
-            # direct dependency; running after one fails would consume that
-            # source's stale Silver rows.
+            # EU-Startups is deliberately not a dependency, adr/0014
+            # consequence 7.
             depends_on=eu_stages[1].depends_on,
         ),
         *eu_stages[2:],

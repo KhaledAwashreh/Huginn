@@ -48,10 +48,26 @@ def build_eu_startups_materialization_stages(
     signal_resolver = SignalResolver(
         PostgresSignalResolutionRepository(config.database_url)
     )
+    # Set by staging, consumed by resolution, adr/0014 consequence 7. Stages
+    # are built afresh for each run.
+    eu_startups_staged = False
+
+    def stage_eu_startups() -> int:
+        nonlocal eu_startups_staged
+        eu_startups_staged = False
+        rows = eu_startups_staging_loader.load()
+        eu_startups_staged = True
+        return rows
+
+    def resolve_shared() -> int:
+        nonlocal eu_startups_staged
+        include_eu_startups, eu_startups_staged = eu_startups_staged, False
+        return signal_resolver.resolve_all(include_eu_startups=include_eu_startups)
+
     resolve = (
         signal_resolver.resolve_eu_startups
         if resolve_eu_startups_only
-        else signal_resolver.resolve_all
+        else resolve_shared
     )
     company_writer = CompanyWriter(PostgresCompanyRepository(config.database_url))
     company_signal_writer = CompanySignalWriter(
@@ -70,16 +86,20 @@ def build_eu_startups_materialization_stages(
                 )
             return int(report["completed_count"])
 
+        depends_on: tuple[str, ...] = ("gold.company_signal",)
+        if source == "eu_startups":
+            # Never reconcile EU-Startups over a failed staging, adr/0014.
+            depends_on += ("silver.eu_startups_staging",)
         return Stage(
             name=f"silver.source_currentness.{source}",
             run=reconcile,
-            depends_on=("gold.company_signal",),
+            depends_on=depends_on,
         )
 
     stages = [
         Stage(
             name="silver.eu_startups_staging",
-            run=eu_startups_staging_loader.load,
+            run=stage_eu_startups,
         ),
         Stage(
             name="silver.signal_resolution",
